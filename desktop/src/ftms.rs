@@ -75,9 +75,12 @@ pub async fn exchange(
         write.await.map_err(Failure::Link)?;
         while let Some(bytes) = responses.recv().await {
             if bytes == [0xff] {
-                if opcode == 1 {
+                // Reset and Start/Resume may themselves take the permission back. Still
+                // wait for their own answer so the next command cannot overlap them; the
+                // loss stays recorded for the caller.
+                if opcode == 1 || opcode == 7 {
                     continue;
-                } // Reset may itself relinquish permission; still require its ACK.
+                }
                 return Err(Failure::Rejected(5));
             }
             if let Some(result) = response(&bytes, opcode) {
@@ -414,6 +417,37 @@ mod tests {
         assert_eq!(
             exchange(lost, &mut rx, 5, std::time::Duration::from_millis(50)).await,
             Err(Failure::Rejected(5))
+        );
+        // A permission lost while starting must not end Start/Resume before its answer,
+        // or the next command would overlap it.
+        let lost_while_starting = async {
+            tx.send(vec![0xff]).unwrap();
+            Ok(())
+        };
+        assert!(matches!(
+            exchange(
+                lost_while_starting,
+                &mut rx,
+                7,
+                std::time::Duration::from_millis(10)
+            )
+            .await,
+            Err(Failure::Link(_))
+        ));
+        let lost_then_answered = async {
+            tx.send(vec![0xff]).unwrap();
+            tx.send(vec![0x80, 7, 4]).unwrap();
+            Ok(())
+        };
+        assert_eq!(
+            exchange(
+                lost_then_answered,
+                &mut rx,
+                7,
+                std::time::Duration::from_millis(50)
+            )
+            .await,
+            Err(Failure::Rejected(4))
         );
     }
 
