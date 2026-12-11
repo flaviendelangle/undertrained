@@ -1227,8 +1227,8 @@ fn apply_language(ui: &AppWindow, state: &mut AppState, lang: Lang) {
     }
     ui.set_language(lang.slint_code().into());
     device_rows(ui, state);
-    for role in 0..2 {
-        if let Some(device) = &state.connected[role] {
+    for (role, device) in state.connected.iter().enumerate() {
+        if let Some(device) = device {
             let name = i18n::device_name(lang, device);
             if role == 0 {
                 ui.set_trainer_name(name.into());
