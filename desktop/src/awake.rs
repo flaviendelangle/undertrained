@@ -1,6 +1,8 @@
 //! Keep the screen on and the computer awake while the ride screen is up: a rider only
 //! pedals, so the desktop would otherwise blank the screen, lock it or suspend in the middle
 //! of a ride. The request belongs to this process; the system drops it when the app exits.
+//! On macOS the same request keeps App Nap from throttling the timer that takes the ride's
+//! samples while another app covers the window.
 
 /// Holds the system's keep-awake request while it is wanted. A refused request is not asked
 /// again until it stops being wanted, so a desktop without the service is not asked every tick.
@@ -163,77 +165,32 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use anyhow::{Result, bail};
-    use std::ffi::{CStr, c_char, c_void};
+    use anyhow::Result;
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 
-    type CFStringRef = *const c_void;
-    const UTF8: u32 = 0x0800_0100;
-    const ASSERTION_LEVEL_ON: u32 = 255;
-
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        fn CFStringCreateWithCString(
-            allocator: *const c_void,
-            text: *const c_char,
-            encoding: u32,
-        ) -> CFStringRef;
-        fn CFRelease(object: *const c_void);
-    }
-
-    #[link(name = "IOKit", kind = "framework")]
-    unsafe extern "C" {
-        fn IOPMAssertionCreateWithName(
-            kind: CFStringRef,
-            level: u32,
-            name: CFStringRef,
-            id: *mut u32,
-        ) -> i32;
-        fn IOPMAssertionRelease(id: u32) -> i32;
-    }
-
-    fn string(text: &CStr) -> Result<CFStringRef> {
-        // SAFETY: `text` is a valid NUL-terminated string; a null allocator is the default one.
-        let string = unsafe { CFStringCreateWithCString(std::ptr::null(), text.as_ptr(), UTF8) };
-        if string.is_null() {
-            bail!("Could not create a CoreFoundation string");
-        }
-        Ok(string)
-    }
-
-    /// A power assertion that keeps the display, and so the system, from idle sleep.
-    pub struct Guard(u32);
+    /// A user-initiated, latency-critical activity. Like a power assertion it keeps the
+    /// display, and so the system, from idle sleep; it also exempts the app from App Nap,
+    /// whose timer throttling would otherwise space out a ride's samples while another app
+    /// covers the window.
+    pub struct Guard(Retained<ProtocolObject<dyn NSObjectProtocol>>);
 
     impl Guard {
         pub fn acquire() -> Result<Self> {
-            let kind = string(c"PreventUserIdleDisplaySleep")?;
-            let name = match string(c"Recording an indoor ride") {
-                Ok(name) => name,
-                Err(error) => {
-                    // SAFETY: `kind` was created above and is released once.
-                    unsafe { CFRelease(kind) };
-                    return Err(error);
-                }
-            };
-            let mut id = 0;
-            // SAFETY: both strings are valid CFStrings and `id` outlives the call.
-            let status =
-                unsafe { IOPMAssertionCreateWithName(kind, ASSERTION_LEVEL_ON, name, &mut id) };
-            // SAFETY: the assertion keeps its own references; ours are released once.
-            unsafe {
-                CFRelease(kind);
-                CFRelease(name);
-            }
-            if status != 0 {
-                bail!("IOPMAssertionCreateWithName failed ({status:#x})");
-            }
-            Ok(Self(id))
+            let options =
+                NSActivityOptions::UserInteractive | NSActivityOptions::IdleDisplaySleepDisabled;
+            let reason = NSString::from_str("Recording an indoor ride");
+            Ok(Self(
+                NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, &reason),
+            ))
         }
     }
 
     impl Drop for Guard {
         fn drop(&mut self) {
-            // SAFETY: the id came from a successful IOPMAssertionCreateWithName.
-            unsafe { IOPMAssertionRelease(self.0) };
+            // SAFETY: the token is the one beginActivityWithOptions:reason: returned, ended once.
+            unsafe { NSProcessInfo::processInfo().endActivity(&self.0) };
         }
     }
 }
