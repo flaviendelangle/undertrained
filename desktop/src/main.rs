@@ -518,6 +518,7 @@ fn erg_answer(
         ErgAnswer::Stale => {}
         ErgAnswer::Applied => apply_erg_state(ui, &shown.ride),
         ErgAnswer::Failed(detail) => {
+            tracing::warn!(%detail, "Trainer control failed");
             ui.set_ride_notice(5);
             ui.set_ride_notice_detail(detail.into());
             apply_erg_state(ui, &shown.ride);

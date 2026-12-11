@@ -183,12 +183,21 @@ pub async fn run<T: Transport>(
                 if superseded(&desired, req) {
                     return Ok(false);
                 }
+                // Start/Resume only matters to trainers that hold no target while stopped,
+                // and trainers answer it differently: some refuse it with any result code,
+                // some take the control permission back while starting. Set Target Power
+                // is what decides, so only a broken link stops here, never a refusal.
                 match io.request(vec![7]).await {
-                    // Only an explicitly unsupported Start is tolerable, never a timeout.
-                    Err(Failure::Rejected(2)) | Ok(()) => {}
+                    Ok(()) | Err(Failure::Rejected(_)) => {}
                     Err(e) => return Err(e),
                 }
                 started = true;
+                if lost.has_changed().unwrap_or(true) {
+                    // A permission lost while starting is asked for once more; a refusal
+                    // now is final.
+                    lost.borrow_and_update();
+                    io.request(vec![0]).await?;
+                }
             }
             if superseded(&desired, req) {
                 return Ok(false);
@@ -288,6 +297,91 @@ mod tests {
         assert_eq!(cmd, vec![1]);
         ack.send(Ok(())).unwrap();
         task.await.unwrap();
+    }
+
+    /// Start/Resume is where trainers disagree: some refuse it with any result code, some
+    /// take the control permission back while starting. ERG must still reach its target
+    /// then; only a broken link stops it, with a release.
+    #[tokio::test]
+    async fn every_start_resume_answer_but_a_broken_link_still_sets_the_target() {
+        let target = vec![5, 200, 0];
+        let cases = [
+            (
+                "refused as unsupported",
+                Err(Failure::Rejected(2)),
+                false,
+                vec![target.clone()],
+                true,
+            ),
+            (
+                "refused as failed",
+                Err(Failure::Rejected(4)),
+                false,
+                vec![target.clone()],
+                true,
+            ),
+            (
+                "permission lost while starting",
+                Err(Failure::Rejected(5)),
+                true,
+                vec![vec![0], target.clone()],
+                true,
+            ),
+            (
+                "permission lost once started",
+                Ok(()),
+                true,
+                vec![vec![0], target.clone()],
+                true,
+            ),
+            (
+                "no answer",
+                Err(Failure::Link("timeout".into())),
+                false,
+                vec![vec![1]],
+                false,
+            ),
+        ];
+        for (name, start, permission_lost, then, applied) in cases {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (desired, d) = watch::channel(None);
+            let (loss, l) = watch::channel(0);
+            let (events, mut ev) = mpsc::unbounded_channel();
+            let task = tokio::spawn(run(
+                Mock { tx },
+                PowerRange::parse(&[0, 0, 0xe8, 3, 1, 0]).unwrap(),
+                d,
+                l,
+                events,
+            ));
+            desired
+                .send(Some(Request {
+                    request: 1,
+                    watts: Some(200),
+                }))
+                .unwrap();
+            for (expected, reply) in [(vec![0], Ok(())), (vec![7], start)] {
+                let (p, ack) = rx.recv().await.unwrap();
+                assert_eq!(p, expected, "{name}");
+                if expected == [7] && permission_lost {
+                    // The machine status arrives before the control point answers.
+                    loss.send(1).unwrap();
+                }
+                ack.send(reply).unwrap();
+            }
+            for expected in then {
+                let (p, ack) = rx.recv().await.unwrap();
+                assert_eq!(p, expected, "{name}");
+                ack.send(Ok(())).unwrap();
+            }
+            match ev.recv().await {
+                Some(Event::Erg { request: 1, result }) => {
+                    assert_eq!(result.ok(), applied.then_some(Some(200)), "{name}")
+                }
+                _ => panic!("{name}: request 1 was never answered"),
+            }
+            task.abort();
+        }
     }
 
     #[tokio::test]
