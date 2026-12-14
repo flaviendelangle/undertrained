@@ -1,9 +1,6 @@
 import { useMemo } from "react";
 
-import {
-  ResponsiveDialog,
-  ResponsiveDialogTrigger,
-} from "~/components/ui/responsive-dialog";
+import { ResponsiveDialog } from "~/components/ui/responsive-dialog";
 import { useCreateStructuredWorkout } from "~/hooks/structuredWorkouts";
 import { useAthleteId } from "~/hooks/useAthleteId";
 import { useRiderSettingsTimeline } from "~/hooks/useRiderSettings";
@@ -15,7 +12,6 @@ import {
 
 import { WorkoutActionsMenu } from "./WorkoutActionsMenu";
 import { WorkoutLibraryCard, WorkoutLibraryGrid } from "./WorkoutLibraryCard";
-import { WorkoutMiniPreview } from "./WorkoutMiniPreview";
 import { WorkoutPreviewContent } from "./WorkoutPreviewContent";
 
 export function BuiltInWorkouts({ search }: { search: string }) {
@@ -51,31 +47,10 @@ export function BuiltInWorkouts({ search }: { search: string }) {
         {filtered.map((workout) => (
           <ResponsiveDialog key={workout.id}>
             <WorkoutLibraryCard
-              preview={
-                <div className="h-full p-2">
-                  <WorkoutMiniPreview profile={workout.profile} />
-                </div>
-              }
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <ResponsiveDialogTrigger
-                    render={
-                      <button
-                        type="button"
-                        className="hover:text-primary focus-visible:after:ring-ring block max-w-full truncate text-left text-sm font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2"
-                      />
-                    }
-                  >
-                    {workout.name}
-                  </ResponsiveDialogTrigger>
-                  <p className="text-muted-foreground truncate text-xs">
-                    {workout.durationLabel}
-                  </p>
-                  <span className="bg-primary/10 text-primary mt-1 inline-block rounded px-1.5 py-0.5 text-[10px]">
-                    {t("workouts.builtIn.badge")}
-                  </span>
-                </div>
+              profile={workout.profile}
+              name={workout.name}
+              duration={workout.durationLabel}
+              actions={
                 <WorkoutActionsMenu
                   name={workout.name}
                   pending={duplicate.isPending}
@@ -90,7 +65,11 @@ export function BuiltInWorkouts({ search }: { search: string }) {
                     });
                   }}
                 />
-              </div>
+              }
+            >
+              <span className="bg-primary/10 text-primary rounded px-1.5 py-0.5 text-[11px] leading-3 font-medium">
+                {t("workouts.builtIn.badge")}
+              </span>
             </WorkoutLibraryCard>
             <WorkoutPreviewContent
               name={workout.name}

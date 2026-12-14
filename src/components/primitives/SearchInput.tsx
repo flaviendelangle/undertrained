@@ -7,10 +7,12 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
+  label = placeholder,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  label?: string;
 }) {
   const t = useT();
   return (
@@ -18,7 +20,7 @@ export function SearchInput({
       <SearchIcon className="text-muted-foreground pointer-events-none absolute left-2.5 size-3.5" />
       <input
         type="search"
-        aria-label={placeholder}
+        aria-label={label}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}

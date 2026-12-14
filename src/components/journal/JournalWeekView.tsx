@@ -293,7 +293,10 @@ function JournalWeekViewImpl({
     didInitialVerticalScroll.current = true;
     // The day header and all-day strip are sticky inside the scroller, so the
     // grid row under them sits at `scrollTop` itself: no `topOffset` to add.
-    scroller.scrollTop = initialScrollHour(earliestMinutes) * HOUR_HEIGHT;
+    scroller.scrollTo({
+      top: Math.max(0, initialScrollHour(earliestMinutes) - 0.25) * HOUR_HEIGHT,
+      behavior: "instant",
+    });
   }, [earliestMinutes, weeks.length]);
 
   // ---- URL sync: only after the user stops scrolling horizontally ----

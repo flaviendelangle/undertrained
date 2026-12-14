@@ -10,17 +10,13 @@ import { PageToolbar } from "~/components/layouts/PageToolbar";
 import { QueryState } from "~/components/primitives/QueryState";
 import { SearchInput } from "~/components/primitives/SearchInput";
 import { Button } from "~/components/ui/button";
-import {
-  ResponsiveDialog,
-  ResponsiveDialogTrigger,
-} from "~/components/ui/responsive-dialog";
+import { ResponsiveDialog } from "~/components/ui/responsive-dialog";
 import { BuiltInWorkouts } from "~/components/workouts/BuiltInWorkouts";
 import { WorkoutActionsMenu } from "~/components/workouts/WorkoutActionsMenu";
 import {
   WorkoutLibraryCard,
   WorkoutLibraryGrid,
 } from "~/components/workouts/WorkoutLibraryCard";
-import { WorkoutMiniPreview } from "~/components/workouts/WorkoutMiniPreview";
 import { WorkoutPreviewContent } from "~/components/workouts/WorkoutPreviewContent";
 import {
   useDeleteStructuredWorkout,
@@ -29,6 +25,7 @@ import {
   useStructuredWorkoutList,
 } from "~/hooks/structuredWorkouts";
 import { useAthleteId } from "~/hooks/useAthleteId";
+import { useIsMobile } from "~/hooks/useIsMobile";
 import { useT } from "~/i18n/useT";
 import type { NextPageWithLayout } from "~/pages/_app";
 import { formatCompactDuration } from "~/utils/format";
@@ -48,47 +45,33 @@ function WorkoutCard({
 }) {
   const [open, setOpen] = React.useState(false);
   const detail = useStructuredWorkout(workout.id, { enabled: open });
+  const duration = formatCompactDuration(workout.durationSeconds, {
+    subHour: "min",
+  });
   return (
     <ResponsiveDialog open={open} onOpenChange={setOpen}>
       <WorkoutLibraryCard
-        preview={
-          <div className="h-full p-2">
-            <WorkoutMiniPreview profile={workout.profile} />
-          </div>
+        profile={workout.profile}
+        name={workout.name}
+        duration={
+          workout.estimatedTss == null
+            ? duration
+            : `${duration} · ${Math.round(workout.estimatedTss)} TSS`
         }
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <ResponsiveDialogTrigger
-              render={
-                <button
-                  type="button"
-                  className="hover:text-primary focus-visible:after:ring-ring block max-w-full truncate text-left text-sm font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2"
-                />
-              }
-            >
-              {workout.name}
-            </ResponsiveDialogTrigger>
-            <div className="text-muted-foreground text-xs">
-              {formatCompactDuration(workout.durationSeconds, {
-                subHour: "min",
-              })}
-              {workout.estimatedTss != null &&
-                ` · ${Math.round(workout.estimatedTss)} TSS`}
-            </div>
-            {workout.summary && (
-              <div className="text-muted-foreground/80 mt-1 truncate text-xs">
-                {workout.summary}
-              </div>
-            )}
-          </div>
+        actions={
           <WorkoutActionsMenu
             name={workout.name}
             editHref={`/workouts/${workout.id}`}
             onDuplicate={() => onDuplicate(workout)}
             onDelete={() => onDelete(workout.id)}
           />
-        </div>
+        }
+      >
+        {workout.summary && (
+          <div className="text-muted-foreground w-full truncate text-xs">
+            {workout.summary}
+          </div>
+        )}
       </WorkoutLibraryCard>
       <WorkoutPreviewContent
         name={workout.name}
@@ -105,6 +88,7 @@ function WorkoutCard({
 
 const WorkoutsPage: NextPageWithLayout = () => {
   const t = useT();
+  const isMobile = useIsMobile();
   const athleteId = useAthleteId();
   const [search, setSearch] = React.useState("");
 
@@ -146,15 +130,21 @@ const WorkoutsPage: NextPageWithLayout = () => {
         icon={BikeIcon}
         actions={
           <>
-            <div className="w-32 min-w-0 sm:w-56">
+            <div className="w-32 sm:w-56">
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder={t("workouts.searchPlaceholder")}
+                label={t("workouts.searchPlaceholder")}
+                placeholder={
+                  isMobile
+                    ? t("common.search")
+                    : t("workouts.searchPlaceholder")
+                }
               />
             </div>
             <Button
               size="sm"
+              className="h-9.5 max-sm:w-9.5"
               aria-label={t("workouts.newWorkout")}
               nativeButton={false}
               render={<Link href="/workouts/new" />}

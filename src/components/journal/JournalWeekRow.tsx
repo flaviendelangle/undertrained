@@ -25,17 +25,10 @@ export const ROW_HEIGHT = 160;
 
 /** Grid template shared by the header and the rows so columns stay aligned. */
 export const JOURNAL_GRID_COLS =
-  "grid-cols-[3.75rem_repeat(7,minmax(0,1fr))_5rem] md:grid-cols-[7rem_repeat(7,minmax(0,1fr))_7rem]";
+  "grid-cols-[3.25rem_repeat(7,minmax(0,1fr))] @3xl/month:grid-cols-[7rem_repeat(7,minmax(0,1fr))_7rem]";
 
-/**
- * Shared classes for every cell of the right-pinned Summary column. It stays
- * stuck to the right edge while the day columns scroll horizontally (the grid is
- * wider than the viewport on mobile). The `before` underlay paints an opaque
- * `bg-background` beneath the translucent `bg-muted/40` so the scrolling day
- * cells don't bleed through the pinned column.
- */
 const SUMMARY_CELL =
-  "border-border bg-muted/40 sticky right-0 z-10 isolate flex flex-col justify-center border-l px-2 before:absolute before:inset-0 before:-z-10 before:bg-background before:content-['']";
+  "border-border flex min-w-0 px-2 @max-3xl/month:col-span-full @max-3xl/month:items-center @max-3xl/month:gap-3 @max-3xl/month:border-t @max-3xl/month:bg-muted/30 @3xl/month:flex-col @3xl/month:justify-center @3xl/month:border-l";
 
 /**
  * Week date range; the month is printed once when both ends share it, e.g.
@@ -227,7 +220,7 @@ function WeekSummary({ week }: { week: JournalWeek }) {
         {formatCompactDuration(week.totalSeconds)}
       </div>
       {hasPlanned && (
-        <div className="text-muted-foreground flex items-center gap-1 text-[11px] tabular-nums max-md:hidden">
+        <div className="text-muted-foreground flex items-center gap-1 text-[11px] tabular-nums @max-3xl/month:hidden">
           <CalendarClockIcon className="size-3 shrink-0" aria-hidden />
           {t("journal.plannedDuration", {
             duration: formatCompactDuration(week.plannedSeconds),
@@ -274,7 +267,7 @@ function WeekSummaryDisclosure({
           render={
             <button
               type="button"
-              className="text-muted-foreground hover:text-foreground mt-0.5 w-fit cursor-pointer text-[11px] whitespace-nowrap underline underline-offset-2"
+              className="text-muted-foreground hover:text-foreground w-fit shrink-0 cursor-pointer text-[11px] whitespace-nowrap underline underline-offset-2 @max-3xl/month:ml-auto @max-3xl/month:h-full @3xl/month:mt-0.5"
             />
           }
         >
@@ -310,7 +303,7 @@ function JournalWeekRowImpl({
     <div
       role="row"
       className={cn(
-        "border-border absolute grid w-full border-b",
+        "border-border absolute grid w-full border-b @max-3xl/month:grid-rows-[minmax(0,1fr)_2rem]",
         JOURNAL_GRID_COLS,
       )}
       style={{
@@ -320,16 +313,16 @@ function JournalWeekRowImpl({
         transform: `translateY(${start}px)`,
       }}
     >
-      <div className="flex flex-col justify-center px-2">
+      <div className="flex flex-col justify-center px-2 @max-3xl/month:items-center @max-3xl/month:gap-1 @max-3xl/month:px-1 @max-3xl/month:text-center">
         <div className="text-muted-foreground text-[11px] leading-none font-medium uppercase">
           {format(week.weekStart, "'W'w", { locale: getActiveDateLocale() })}
         </div>
         {week.monthStart != null && (
-          <div className="text-foreground text-xs leading-tight font-semibold whitespace-nowrap md:hidden">
+          <div className="text-foreground text-xs leading-tight font-semibold @3xl/month:hidden">
             {week.monthStart}
           </div>
         )}
-        <div className="text-foreground text-xs leading-tight font-medium whitespace-nowrap max-md:hidden">
+        <div className="text-foreground text-xs leading-tight font-medium @max-3xl/month:hidden">
           {formatWeekRange(week.weekStart, week.weekEnd)}
         </div>
       </div>

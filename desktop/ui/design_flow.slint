@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, State, Actions, Overlay, WorkoutRow } from "state.slint";
 import { ActionButton, GlyphButton, Notice, WorkoutChart, PlanBar, Pill, Pulse, Caption, LiveMetric, MetricTile, Page, EmptyPanel, RadioPill, Gauge, Brand, ChartPanel, ZoneDot, StepRow, BuiltInBadge, TextField, BreathingDot } from "widgets.slint";
-import { Copy, AuthForm, DeviceMessage, HelpPanel, SensorTile, WorkoutGrid, LibraryState, LibraryNotices, StepList, SensorCheck, RideNotices, ErgToggle, ErgChoice, ErgStatus, IntensityControl, SkipButton, CadenceCue, SummaryStats, SaveStatus, UploadCard, FolderRow } from "shared.slint";
+import { Copy, AuthForm, DeviceMessage, HelpPanel, SensorTile, WorkoutGrid, LibraryState, LibraryNotices, StepList, SensorCheck, RideNotices, ErgToggle, ErgChoice, ErgStatus, IntensityControl, SkipButton, CadenceCue, SummaryStats, SaveStatus, UploadCard, FolderLine, FolderNotices } from "shared.slint";
 
 // One guided path, the way Zwift and ROUVY walk a rider in. Devices, workout, ride: three
 // numbered steps in the header, one primary action per screen, and a ride screen that
@@ -116,7 +116,9 @@ component FlowLogin inherits Rectangle {
 
 component FlowPair inherits Rectangle {
     in property <bool> narrow;
-    Page { max: 1100px; VerticalLayout {
+    property <bool> stacked: root.width < 820px;
+    property <length> tiles: page.column - 20px;
+    page := Page { max: 1100px; VerticalLayout {
         padding-top: root.narrow ? 16px : 28px; padding-bottom: 16px; spacing: 16px;
         HorizontalLayout {
             spacing: 16px;
@@ -140,13 +142,13 @@ component FlowPair inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: 16px; alignment: start; padding-right: 4px;
-                if !root.narrow: HorizontalLayout {
+                if !root.stacked: HorizontalLayout {
                     spacing: 16px;
-                    SensorTile { role: 0; horizontal-stretch: 3; }
-                    SensorTile { role: 1; horizontal-stretch: 2; }
+                    SensorTile { role: 0; width: min(root.tiles * 0.6, root.tiles - 350px); }
+                    SensorTile { role: 1; horizontal-stretch: 1; }
                 }
-                if root.narrow: SensorTile { role: 0; }
-                if root.narrow: SensorTile { role: 1; }
+                if root.stacked: SensorTile { role: 0; }
+                if root.stacked: SensorTile { role: 1; }
                 if State.help-open: HelpPanel { }
                 if State.message-code != 0 && !State.picker-open: DeviceMessage { }
             }
@@ -352,7 +354,7 @@ component FlowChoose inherits Rectangle {
             vertical-stretch: 1; spacing: 8px;
             // The free ride needs no library: it stays above the board while the list loads,
             // fails, is empty or matches nothing, and leaves only with the Personal and Built-in filters.
-            if root.category == 0: FreeRideRow { narrow: root.narrow; }
+            if root.category == 0: HorizontalLayout { padding-right: 4px; FreeRideRow { narrow: root.narrow; } }
             Rectangle {
                 vertical-stretch: 1;
                 if nothing: LibraryState { }
@@ -834,25 +836,34 @@ component FlowHud inherits Rectangle {
 
 component FlowSummary inherits Rectangle {
     in property <bool> narrow;
-    Page { max: 960px; ScrollView { VerticalLayout {
-        padding-top: 24px; padding-bottom: 24px; padding-right: 4px; spacing: 16px; alignment: start;
-        // The ride's name and its elapsed clock share one row; the save line under them
-        // says how the ride ended.
-        HorizontalLayout {
-            spacing: 12px;
-            Text { text: Copy.ride-title(); color: Theme.ink; font-size: root.narrow ? 24px : 30px; font-weight: 700; overflow: elide; horizontal-stretch: 1; min-width: 0px; vertical-alignment: center; }
-            Text { text: State.ride-elapsed; color: Theme.ink; font-size: root.narrow ? 28px : 36px; font-weight: 700; vertical-alignment: center; font-family: "DejaVu Sans Mono"; }
-        }
-        SaveStatus { }
-        SummaryStats { }
-        ChartPanel { height: 200px; title: @tr("WHOLE RIDE"); }
-        if State.ride-saved: UploadCard { stacked: root.narrow; }
-        if State.ride-saved: FolderRow { }
+    property <bool> tight: root.width < 900px;
+    Page { max: 1000px; VerticalLayout {
+        padding: 0px; spacing: 0px;
+        ScrollView { vertical-stretch: 1; VerticalLayout {
+            padding-top: 24px; padding-bottom: 24px; padding-right: 4px; spacing: 16px; alignment: start;
+            // The ride's name and its elapsed clock share one row; the save line under them
+            // says how the ride ended.
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: Copy.ride-title(); color: Theme.ink; font-size: root.narrow ? 24px : 30px; font-weight: 700; overflow: elide; horizontal-stretch: 1; min-width: 0px; vertical-alignment: center; }
+                Text { text: State.ride-elapsed; color: Theme.ink; font-size: root.narrow ? 28px : 36px; font-weight: 700; vertical-alignment: center; font-family: "DejaVu Sans Mono"; }
+            }
+            SaveStatus { }
+            SummaryStats { }
+            ChartPanel { height: 200px; title: @tr("WHOLE RIDE"); }
+            if State.ride-saved: UploadCard { stacked: root.narrow; }
+            if State.ride-saved && root.tight: FolderLine { }
+            if State.ride-saved && (State.ride-notice == 3 || State.ride-notice == 4): FolderNotices { }
+        } }
+        if State.ride-saved: Rectangle { height: 1px; background: Theme.border; }
         if State.ride-saved: HorizontalLayout {
-            spacing: 12px; alignment: end;
-            ActionButton { label: @tr("Done"); primary: true; enabled: !State.ride-uploading; activated => { Actions.close-training(); } }
+            padding-top: 16px; padding-bottom: 16px; spacing: 12px;
+            if !root.tight: FolderLine { horizontal-stretch: 1; min-width: 0px; }
+            if root.tight: Rectangle { horizontal-stretch: 1; min-width: 0px; }
+            ActionButton { y: (parent.height - self.height) / 2; label: @tr("Open recordings folder"); quiet: true; activated => { Actions.open-ride-folder(); } }
+            ActionButton { y: (parent.height - self.height) / 2; label: @tr("Done"); primary: true; enabled: !State.ride-uploading; activated => { Actions.close-training(); } }
         }
-    } } }
+    } }
 }
 
 export component DesignFlow inherits Rectangle {

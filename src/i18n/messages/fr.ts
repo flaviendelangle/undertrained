@@ -533,12 +533,6 @@ const fr: Messages = {
     noLoginRequired: "Aucune connexion requise",
     privacyPolicy: "Politique de confidentialité",
     learnAbout: "En savoir plus sur {title}",
-    tool: {
-      paceCalculator: "Calculateur d'allure",
-      racePredictor: "Prédicteur de course",
-      zoneCalculator: "Calculateur de zones",
-      gearCalculator: "Calculateur de braquet",
-    },
     desktop: {
       title: "Connecter Undertrained Indoor",
       signedInAs: "Connecté en tant que {name}",

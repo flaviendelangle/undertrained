@@ -24,7 +24,7 @@ export const SharedLayout = ({ children }: SharedLayoutProps) => {
           <ThemeColor />
           <PageTitle />
 
-          <div className="h-screen">{children}</div>
+          <div className="h-dvh">{children}</div>
           <span className="bg-background absolute right-0 bottom-0 hidden rounded-tl-lg md:block">
             <Image
               priority
