@@ -56,12 +56,13 @@ const ToolboxPage: NextPageWithLayout = () => {
               className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm font-medium transition-colors"
             >
               <LogInIcon className="size-4" />
-              <span className="hidden sm:inline">{t("toolbox.signIn")}</span>
+              {t("toolbox.signIn")}
             </ToolbarPrimitive.Link>
           ) : undefined
         }
         tabs={{
           label: t("nav.toolbox"),
+          stackOnMobile: true,
           items: TOOLS.map((tool) => ({
             label: toolLabels[tool.id],
             icon: tool.icon,
@@ -93,7 +94,11 @@ function ToolboxLayout({ children }: { children: React.ReactNode }) {
     return <LoggedInLayout>{children}</LoggedInLayout>;
   }
 
-  return <SharedLayout>{children}</SharedLayout>;
+  return (
+    <SharedLayout>
+      <main className="flex h-dvh flex-col">{children}</main>
+    </SharedLayout>
+  );
 }
 
 export default ToolboxPage;

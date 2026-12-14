@@ -239,10 +239,16 @@ export function PaceCalculator() {
             {t("toolbox.pace.referenceTableSubtitle")}
           </p>
         </div>
-        <ToolboxTable containerClassName="max-h-[600px]">
+        <ToolboxTable
+          containerClassName="max-h-[600px] max-sm:[scrollbar-width:thin]"
+          className="max-sm:text-xs max-sm:[&_td]:px-1 max-sm:[&_th]:px-1 max-sm:[&_th]:whitespace-normal"
+        >
           <ToolboxTableHeader>
             <ToolboxTableHeaderRow>
-              <ToolboxTableHead first>
+              <ToolboxTableHead
+                first
+                className="max-sm:bg-background max-sm:sticky max-sm:left-0"
+              >
                 {t("toolbox.pace.paceKm")}
               </ToolboxTableHead>
               {distances.map((d) => (
@@ -253,7 +259,12 @@ export function PaceCalculator() {
           <ToolboxTableBody>
             {paceRows.map((row) => (
               <ToolboxTableRow key={row.paceSeconds}>
-                <ToolboxTableCell first>{row.paceLabel}</ToolboxTableCell>
+                <ToolboxTableCell
+                  first
+                  className="max-sm:bg-background max-sm:sticky max-sm:left-0"
+                >
+                  {row.paceLabel}
+                </ToolboxTableCell>
                 {DISTANCES.map((d) => (
                   <ToolboxTableCell
                     key={d.id}

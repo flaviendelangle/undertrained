@@ -16,6 +16,7 @@ import { getActiveDateLocale } from "~/i18n/activeDateLocale";
 import { sportTypeLabel } from "~/i18n/labels";
 import { useT } from "~/i18n/useT";
 import { cn } from "~/lib/utils";
+import { formatCompactDuration } from "~/utils/format";
 import { getSportConfig, workoutKind } from "~/utils/sportConfig";
 
 import { useMapPrefetch } from "./ActivityPreviewCard";
@@ -125,7 +126,7 @@ export function ActivityBlock({
               : activity.name
           }
           className={cn(
-            "flex min-w-0 flex-col gap-0.5 rounded px-1 py-0.5 leading-tight hover:brightness-95 dark:hover:brightness-110",
+            "flex min-w-0 flex-col gap-0.5 overflow-hidden rounded px-1 py-0.5 leading-tight hover:brightness-95 @max-[5rem]/slot:items-center @max-[5rem]/slot:px-0 dark:hover:brightness-110",
             variant === "card" && "gap-1 rounded-md p-3",
             className,
             // Races get a gold ring so they stand out from training days.
@@ -139,7 +140,7 @@ export function ActivityBlock({
             <Icon className="size-3 shrink-0" style={{ color: config.color }} />
             <span
               className={cn(
-                "text-foreground truncate font-medium",
+                "text-foreground truncate font-medium @max-[5rem]/slot:hidden",
                 variant === "card" ? "text-sm" : "text-xs",
               )}
             >
@@ -147,23 +148,28 @@ export function ActivityBlock({
             </span>
             {isRace && (
               <FlagIcon
-                className="size-3 shrink-0 text-amber-500"
+                className="size-3 shrink-0 text-amber-500 @max-[3rem]/slot:sr-only"
                 aria-label={t("journal.raceBadge")}
               />
             )}
             {isPr && (
               <MedalIcon
-                className="size-3 shrink-0 text-amber-500"
+                className="size-3 shrink-0 text-amber-500 @max-[3rem]/slot:sr-only"
                 aria-label={t("journal.personalRecord", {
                   records: activityRecords?.join(", ") ?? "",
                 })}
               />
             )}
           </span>
+          {!compact && (
+            <span className="hidden text-[11px] leading-none tabular-nums @max-[2.25rem]/slot:text-[10px] @min-[1.875rem]/slot:@max-[5rem]/slot:block">
+              {formatCompactDuration(activity.movingTime)}
+            </span>
+          )}
           {stats && !compact && (
             <span
               className={cn(
-                "text-muted-foreground truncate tabular-nums",
+                "text-muted-foreground truncate tabular-nums @max-[5rem]/slot:hidden",
                 variant === "card" ? "text-xs" : "text-[11px]",
               )}
             >
@@ -234,7 +240,7 @@ export function JournalDayCell({
       aria-current={day.isToday ? "date" : undefined}
       // Double-click an empty part of the cell to plan a training on this day.
       onDoubleClick={() => planner?.onCreatePlanned(day.date)}
-      className="border-border relative flex min-w-0 cursor-default flex-col gap-0.5 overflow-hidden border-l px-1 py-1 first:border-l-0"
+      className="border-border relative flex min-w-0 cursor-default flex-col gap-0.5 overflow-hidden border-l p-1 first:border-l-0 @max-3xl/month:p-0.5"
     >
       {tier !== "none" && (
         <span
@@ -251,7 +257,7 @@ export function JournalDayCell({
       )}
       {/* Fixed-height, centered row so today's pill doesn't grow the header and
           push this cell's chips out of alignment with the rest of the week. */}
-      <div className="flex h-5 items-center">
+      <div className="flex h-5 shrink-0 items-center @max-3xl/month:justify-center">
         <span
           aria-label={format(day.date, "EEEE d MMMM", {
             locale: getActiveDateLocale(),
@@ -267,15 +273,28 @@ export function JournalDayCell({
       </div>
 
       <div
-        className="flex min-h-0 flex-col gap-0.5"
+        className={cn(
+          "@container/slot flex min-h-0 flex-col gap-0.5",
+          visible.length < MAX_VISIBLE_ITEMS
+            ? "@max-3xl/month:*:min-h-10 @max-3xl/month:*:justify-center"
+            : "*:py-0 @max-3xl/month:*:gap-0 @max-3xl/month:*:leading-none",
+        )}
         // Double-clicking existing content shouldn't also open the planner.
         onDoubleClick={(e) => e.stopPropagation()}
       >
         {visible.map(renderDayItem)}
         {hiddenCount > 0 && (
           <Popover>
-            <PopoverTrigger className="text-muted-foreground hover:text-foreground w-fit cursor-pointer px-1 text-[11px] leading-none underline-offset-2 transition-colors hover:underline">
-              {t("journal.moreActivities", { count: hiddenCount })}
+            <PopoverTrigger
+              aria-label={t("journal.moreActivities", { count: hiddenCount })}
+              className="text-muted-foreground hover:text-foreground h-4 w-fit shrink-0 cursor-pointer px-1 text-[11px] leading-none underline-offset-2 transition-colors hover:underline @max-[5rem]/slot:self-center"
+            >
+              <span className="@max-[5rem]/slot:hidden">
+                {t("journal.moreActivities", { count: hiddenCount })}
+              </span>
+              <span className="hidden @max-[5rem]/slot:inline">
+                +{hiddenCount}
+              </span>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-60 gap-2 p-2">
               <div className="text-muted-foreground px-1 text-xs font-medium">

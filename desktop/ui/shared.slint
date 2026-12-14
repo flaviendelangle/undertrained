@@ -103,7 +103,7 @@ export global Copy {
     }
     // What the ERG choice means for the ride to come, beside the switch on the ready screen.
     pure public function erg-choice() -> string {
-        return State.ride-erg-enabled ? @tr("ERG on: {} holds each target from the start", State.trainer-name)
+        return State.ride-erg-available && State.ride-erg-enabled ? @tr("ERG on: {} holds each target from the start", State.trainer-name)
             : State.ride-erg-available ? @tr("ERG off: target shown, resistance is yours")
             : State.trainer-ant ? @tr("ANT+ trainer: follow the targets yourself")
             : State.trainer-connected ? @tr("No trainer control: follow the targets yourself")
@@ -465,7 +465,7 @@ export component ErgToggle inherits Toggle {
 
 export component ErgChoice inherits Text {
     text: Copy.erg-choice();
-    color: State.ride-erg-enabled ? Theme.good : Theme.muted; font-size: 12px; vertical-alignment: center; overflow: elide; min-width: 0px;
+    color: State.ride-erg-available && State.ride-erg-enabled ? Theme.good : Theme.muted; font-size: 12px; vertical-alignment: center; overflow: elide; min-width: 0px;
 }
 
 export component ErgStatus inherits Text {
@@ -621,17 +621,14 @@ export component UploadCard inherits Rectangle {
 }
 
 // Where the files went: secondary, but always reachable.
-export component FolderRow inherits VerticalLayout {
+export component FolderLine inherits VerticalLayout {
+    spacing: 3px; alignment: center;
+    Text { text: @tr("Saved on this computer as a journal and a FIT file."); color: Theme.ink; font-size: 13px; overflow: elide; }
+    Text { text: State.ride-folder; color: Theme.muted; font-size: 11px; overflow: elide; }
+}
+
+export component FolderNotices inherits VerticalLayout {
     spacing: 10px;
-    HorizontalLayout {
-        spacing: 12px;
-        VerticalLayout {
-            spacing: 2px; alignment: center; horizontal-stretch: 1; min-width: 0px;
-            Text { text: @tr("Saved on this computer as a journal and a FIT file."); color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-            Text { text: State.ride-folder; color: Theme.faint; font-size: 11px; overflow: elide; }
-        }
-        ActionButton { label: @tr("Open recordings folder"); quiet: true; compact: true; y: (parent.height - self.height) / 2; activated => { Actions.open-ride-folder(); } }
-    }
     if State.ride-notice == 3: Notice { text: @tr("Could not open the recordings folder."); detail: State.ride-notice-detail; }
     if State.ride-notice == 4: Notice { text: @tr("Could not open the browser."); detail: State.ride-notice-detail; }
 }

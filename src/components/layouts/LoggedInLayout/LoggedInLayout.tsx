@@ -27,7 +27,7 @@ export const LoggedInLayout = (props: LoggedInLayoutProps) => {
   if (status === "loading") {
     return (
       <SharedLayout>
-        <div className="h-screen" />
+        <div className="h-full" />
       </SharedLayout>
     );
   }
@@ -36,7 +36,7 @@ export const LoggedInLayout = (props: LoggedInLayoutProps) => {
     router.replace("/login");
     return (
       <SharedLayout>
-        <div className="h-screen" />
+        <div className="h-full" />
       </SharedLayout>
     );
   }
@@ -50,7 +50,7 @@ export const LoggedInLayout = (props: LoggedInLayoutProps) => {
               <TileStyleProvider>
                 <RiderSettingsProvider>
                   <CommandPaletteProvider>
-                    <div className="flex h-screen">
+                    <div className="flex h-full">
                       <NavBar />
                       <main className="flex flex-1 flex-col overflow-hidden pb-14 md:pb-0">
                         {children}
