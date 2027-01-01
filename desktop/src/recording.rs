@@ -469,7 +469,10 @@ impl Recording {
                 count += 1;
                 max = Some(max.map_or(value, |m| m.max(value)));
             }
-            ((count > 0).then(|| sum / count as f64), max)
+            if count == 0 {
+                return (None, None);
+            }
+            (Some(sum / count as f64), max)
         };
         let (avg_power, max_power) = stats(|s| s.live.power);
         let (avg_heart_rate, max_heart_rate) = stats(|s| s.live.heart_rate);
@@ -477,7 +480,11 @@ impl Recording {
         let (_, max_speed) = stats(|s| Some(s.speed));
         let elapsed = self.elapsed(now);
         // Distance over running time, so the average agrees with the distance and duration.
-        let avg_speed = (max_speed.is_some() && elapsed > 0.0).then(|| self.distance / elapsed);
+        let avg_speed = if max_speed.is_some() && elapsed > 0.0 {
+            Some(self.distance / elapsed)
+        } else {
+            None
+        };
         Summary {
             elapsed,
             ftp_estimate: self.ftp_estimate,
