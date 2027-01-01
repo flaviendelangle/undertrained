@@ -268,6 +268,8 @@ pub struct Readings {
     /// When the trainer last reported any valid power, zero included. Unlike `power`, it
     /// outlives the five-second freshness, so a dropout can be told apart from a long one.
     power_seen: Option<Instant>,
+    /// First zero-watt report with the cranks still in an unbroken run of such reports.
+    still_since: Option<Instant>,
 }
 impl Readings {
     /// Observe adapter reports with their source semantics: BLE notifications are deltas,
@@ -286,6 +288,9 @@ impl Readings {
             _ => return,
         };
         if role == 0 {
+            if self.power.reading(now).is_none() {
+                self.still_since = None;
+            }
             if reading.power.is_some_and(|w| w >= 0) {
                 self.power_seen = Some(now);
             }
@@ -293,6 +298,13 @@ impl Readings {
                 .update(reading.power.map(f64::from), snapshot, now);
             self.cadence
                 .update(reading.cadence.map(f64::from), snapshot, now);
+            if self.power.value(now) != Some(0.0)
+                || self.cadence.value(now).is_some_and(|c| c > 0.0)
+            {
+                self.still_since = None;
+            } else if reading.power == Some(0) {
+                self.still_since.get_or_insert(now);
+            }
             self.trainer_hr.update(
                 reading.heart_rate.filter(|h| *h > 0).map(f64::from),
                 snapshot,
@@ -312,6 +324,7 @@ impl Readings {
             self.cadence = Field::default();
             self.trainer_hr = Field::default();
             self.power_seen = None;
+            self.still_since = None;
         } else if role == 1 {
             self.hr = Field::default();
         }
@@ -333,6 +346,12 @@ impl Readings {
     /// How long since the trainer last reported power, whatever the value; None before any.
     pub fn power_silence(&self, now: Instant) -> Option<Duration> {
         self.power_seen.map(|at| now.saturating_duration_since(at))
+    }
+    /// Span of observed stillness. Only another zero can extend it, never a timer tick
+    /// or a heart-rate report. A trainer without cadence can still report a stop.
+    pub fn still_for(&self, now: Instant) -> Option<Duration> {
+        let (_, last) = self.power.reading(now)?;
+        Some(last.saturating_duration_since(self.still_since?))
     }
     /// When the live power reading above zero watts arrived: a pedal stroke dates from the
     /// trainer's report, not from the ticks that keep showing it.

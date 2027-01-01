@@ -81,6 +81,7 @@ export global Copy {
             : State.ride-erg-state == 2 ? @tr("Trainer holding {} W", State.ride-erg-watts)
             : State.ride-erg-state == 3 ? (State.ride-workout-complete ? @tr("ERG on: workout complete, no target")
                 : State.ride-phase == 2 ? @tr("ERG on: paused, no target")
+                : State.ride-ramp-stopping ? @tr("ERG released while you rest")
                 : @tr("ERG on: free step, no target"))
             : State.ride-erg-available ? @tr("ERG off: target shown, resistance is yours")
             : State.trainer-ant ? @tr("ANT+ trainer: readings only, follow the target yourself")
@@ -89,13 +90,21 @@ export global Copy {
     }
     // What the ready screen says about the ride to come.
     pure public function ready-notice() -> string {
-        return State.ride-guided && State.ride-test
-            ? @tr("Built-in test: the steps are timed and the target is shown, but no FTP result is computed and the test does not end on its own. Finish the ride yourself once you cannot hold the target. Speed and distance are simulated from power.")
+        return State.ride-guided && State.ride-ramp-test
+            ? @tr("When you can no longer hold the target, stop pedaling. After 10 seconds at zero watts, the cool-down starts and your estimated FTP appears, 75% of your best continuous minute. Your account FTP is not changed. Speed and distance are simulated from power.")
+            : State.ride-guided && State.ride-test
+            ? @tr("Ride the 20-minute effort as hard as you can hold, with ERG released. Your estimated FTP, 95% of its average power, appears once the cool-down starts. Your account FTP is not changed. Speed and distance are simulated from power.")
             : State.ride-guided
             ? @tr("The steps are timed from the plan and the target is shown at every moment. With ERG on, a trainer that supports it sets the resistance to the target; off, you follow the target yourself. No FTP result is computed. Speed and distance are simulated from power.")
             : State.ride-has-workout
             ? @tr("This workout came from a server without step data, so its profile is shown for reference only: steps are not timed and nothing is sent to the trainer. Update the Undertrained backend to ride it step by step.")
             : @tr("Readings only: nothing is sent to the trainer. Speed and distance are simulated from power.");
+    }
+    // Where a test's estimate came from, with the measured watts it was taken from.
+    pure public function ftp-method() -> string {
+        return State.ride-ramp-test
+            ? @tr("75% of your best continuous minute, {} W.", State.ride-ftp-source)
+            : @tr("95% of your average power over the 20 minutes, {} W.", State.ride-ftp-source);
     }
     // A summary figure with its unit, or the dash alone when the ride has none.
     pure public function with-unit(value: string, unit: string) -> string {
@@ -451,7 +460,9 @@ export component RideNotices inherits VerticalLayout {
     if State.ride-notice == 7: Notice { size: root.size; text: @tr("No power reading from the trainer, so ERG is off. The ride keeps recording; check the trainer's link, then enable ERG again once readings are back."); }
     if State.ride-active && !State.any-sensor: Notice { size: root.size; text: @tr("No sensor is connected. The ride keeps running and missing readings stay empty; reconnect from the Devices screen."); }
     if State.ride-active && State.ride-has-workout && !State.ride-guided: Text { text: @tr("Reference only: this workout came without step data, so steps are not timed and nothing is sent to the trainer."); color: Theme.faint; font-size: root.size - 1px; wrap: word-wrap; }
-    if State.ride-active && State.ride-guided && State.ride-test: Text { text: @tr("Built-in test: no FTP result is computed and the test does not end on its own. Finish the ride once you cannot hold the target."); color: Theme.faint; font-size: root.size - 1px; wrap: word-wrap; }
+    if State.ride-active && State.ride-test && !State.ride-ramp-test && !State.test-done: Text { text: @tr("Your estimated FTP appears once the 20-minute effort is complete."); color: Theme.faint; font-size: root.size - 1px; wrap: word-wrap; }
+    if State.ride-active && State.ride-ramp-test && !State.test-done: Text { text: @tr("When you can no longer hold the target, stop pedaling. Wait for the cool-down to start before pedaling again."); color: Theme.faint; font-size: root.size - 1px; wrap: word-wrap; }
+    if State.ride-active && State.test-done: Text { text: @tr("Recording continues until you finish the ride."); color: Theme.faint; font-size: root.size - 1px; wrap: word-wrap; }
 }
 
 // Resistance control: the rider's switch, the same one on the ready screen (the choice the
@@ -529,11 +540,34 @@ export component SummaryStats inherits Rectangle {
     }
 }
 
+// A finished test's result: the estimate in large type with where it came from, or the
+// reason there is none. The figure is this computer's alone, so the card says what it
+// is not: the account's FTP, which only the website changes.
+export component TestResult inherits Rectangle {
+    property <bool> estimated: State.ride-ftp-estimate != "";
+    border-radius: 12px; background: Theme.card; border-width: 1px; border-color: root.estimated ? Theme.primary.with-alpha(0.45) : Theme.border;
+    VerticalLayout {
+        padding: 20px; spacing: 6px;
+        Caption { text: @tr("ESTIMATED FTP"); }
+        if root.estimated: HorizontalLayout {
+            spacing: 6px; alignment: start;
+            Text { text: State.ride-ftp-estimate; color: Theme.primary; font-size: 44px; font-weight: 700; vertical-alignment: bottom; font-family: "DejaVu Sans Mono"; }
+            VerticalLayout { alignment: end; padding-bottom: 9px; Text { text: @tr("W"); color: Theme.muted; font-size: 18px; } }
+        }
+        if root.estimated && State.test-cut-short: Text { text: @tr("Test ended manually. Only use this estimate if you rode to exhaustion."); color: Theme.warn; font-size: 13px; font-weight: 600; wrap: word-wrap; }
+        if root.estimated: Text { text: Copy.ftp-method() + " " + @tr("Your account FTP is unchanged. Update it on the Undertrained website to use this value."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+        if !root.estimated: Text { text: @tr("Test incomplete or power data missing. No FTP estimate is available."); color: Theme.warn; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+    }
+}
+
 // The save, as it runs and as it ends: the ride is only in memory until it answers.
 export component SaveStatus inherits VerticalLayout {
     spacing: 10px;
     if State.ride-guided && State.ride-phase == 3: Text {
-        text: State.ride-workout-complete ? @tr("Workout completed.") : @tr("Workout stopped during step {} of {}.", State.ride-step-number, State.ride-plan-steps);
+        text: State.test-done ? @tr("Test complete.")
+            : State.ride-workout-complete ? @tr("Workout completed.")
+            : State.ride-test ? @tr("Test stopped during step {} of {}.", State.ride-step-number, State.ride-plan-steps)
+            : @tr("Workout stopped during step {} of {}.", State.ride-step-number, State.ride-plan-steps);
         color: Theme.muted; font-size: 13px;
     }
     if State.ride-phase == 3 && State.ride-erg-state == 4: Text { text: @tr("Releasing the trainer…"); color: Theme.muted; font-size: 13px; }
@@ -655,14 +689,19 @@ export component LeaveGuard inherits Rectangle {
             guard-layout := VerticalLayout {
                 padding: 24px; spacing: 14px;
                 Text {
-                    text: State.ride-active ? @tr("A ride is being recorded")
+                    text: State.leave-guard == 4 ? @tr("Finish this ride?")
+                        : State.ride-active ? @tr("A ride is being recorded")
                         : State.ride-uploading ? @tr("The ride is being uploaded")
                         : State.ride-saving ? @tr("The ride is being saved")
                         : @tr("This ride is not saved yet");
                     color: Theme.ink; font-size: 20px; font-weight: 600; wrap: word-wrap;
                 }
                 Text {
-                    text: State.ride-active
+                    text: State.leave-guard == 4
+                        ? (State.ride-phase == 2
+                            ? @tr("The recording stops here and is saved on this computer. Resume picks the ride up where it stopped.")
+                            : @tr("The recording stops here and is saved on this computer. To take a break instead, keep recording and press Pause."))
+                        : State.ride-active
                         ? (State.leave-guard == 3
                             ? @tr("Closing now would lose it. Finish the ride first, or keep recording.")
                             : @tr("Leaving now would lose it. Finish the ride to keep it, or stay and keep recording."))
@@ -673,7 +712,7 @@ export component LeaveGuard inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 10px; alignment: end;
-                    ActionButton { label: State.ride-active ? @tr("Keep recording") : @tr("Back to the ride"); primary: true; in-dialog: true; activated => { Actions.keep-riding(); } }
+                    ActionButton { label: State.leave-guard == 4 && State.ride-phase == 2 ? @tr("Stay paused") : State.ride-active ? @tr("Keep recording") : @tr("Back to the ride"); primary: true; in-dialog: true; activated => { Actions.keep-riding(); } }
                     if State.ride-active: ActionButton { label: @tr("Finish ride"); quiet: true; in-dialog: true; activated => { Actions.finish-and-stay(); } }
                 }
             }

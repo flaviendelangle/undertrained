@@ -317,6 +317,7 @@ fn apply_ride_plan(ui: &AppWindow, plan: Option<&player::Plan>) {
         plan.map(plan_steps).unwrap_or_default(),
     )));
     ui.set_ride_test(plan.is_some_and(|p| p.ftp_test.is_some()));
+    ui.set_ride_ramp_test(plan.is_some_and(player::Plan::is_ramp_test));
     ui.set_ride_plan_steps(plan.map_or(0, |p| p.segments.len() as i32));
     ui.set_ride_plan(ModelRc::new(VecModel::from(
         plan.map(plan_runs).unwrap_or_default(),
@@ -334,11 +335,38 @@ fn apply_ride_plan(ui: &AppWindow, plan: Option<&player::Plan>) {
         .into(),
     );
     if plan.is_none() {
+        ui.set_ride_ramp_stopping(false);
         ui.set_ride_workout_complete(false);
         ui.set_ride_workout_progress(0.0);
         ui.set_ride_step_number(0);
         ui.set_ride_target("".into());
     }
+}
+
+/// Show the test's FTP estimate, or nothing. The ride has one from the first second of
+/// recovery and keeps it unchanged to the end; a ride without one clears both figures, so
+/// nothing from an earlier ride can show.
+fn apply_ftp_estimate(ui: &AppWindow, ride: &Ride) {
+    let estimate = ride.ftp_estimate();
+    ui.set_ride_ftp_estimate(
+        estimate
+            .as_ref()
+            .map(|e| e.watts.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_ride_ftp_source(
+        estimate
+            .as_ref()
+            .map(|e| (e.average_power.round() as i64).to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+}
+
+fn clear_ftp_estimate(ui: &AppWindow) {
+    ui.set_ride_ftp_estimate("".into());
+    ui.set_ride_ftp_source("".into());
 }
 
 /// Redraw the guide from the player: the step, its target with the bias applied, the time
@@ -348,17 +376,17 @@ fn refresh_player(ui: &AppWindow, ride: &Ride, live: &Live, elapsed: f64) {
     let Some(player) = ride.player() else {
         return;
     };
+    ui.set_ride_ramp_stopping(ride.ramp_stopping());
+    refresh_step(ui, player, live, elapsed);
+}
+
+fn refresh_step(ui: &AppWindow, player: &player::Player, live: &Live, elapsed: f64) {
     let plan = player.plan();
     let snapshot = player.snapshot(elapsed);
     ui.set_ride_workout_progress(snapshot.progress.clamp(0.0, 1.0) as f32);
     ui.set_ride_workout_complete(snapshot.complete);
-    let total: f64 = plan
-        .segments
-        .iter()
-        .map(|s| f64::from(s.duration_seconds))
-        .sum();
     ui.set_ride_workout_remaining(
-        recording_view::elapsed((total * (1.0 - snapshot.progress)).max(0.0).ceil()).into(),
+        recording_view::elapsed(snapshot.workout_remaining.ceil()).into(),
     );
     let bias = (player.bias() * 100.0).round() as i64;
     ui.set_ride_bias(format!("{bias} %").into());
@@ -533,6 +561,7 @@ fn drop_ride(ui: &AppWindow, state: &mut AppState) {
     ui.set_ride_phase(0);
     ui.set_ride_has_workout(false);
     apply_ride_plan(ui, None);
+    clear_ftp_estimate(ui);
     ui.set_ride_erg_enabled(false);
     ui.set_ride_erg_state(0);
     ui.set_ride_erg_watts("".into());
@@ -756,6 +785,7 @@ fn begin_ride(ui: &AppWindow, state: &mut AppState, now: Instant) {
             apply_ride_plan(ui, ride.player().map(player::Player::plan));
             let live = state.sensors.live(now);
             refresh_player(ui, &ride, &live, 0.0);
+            apply_ftp_estimate(ui, &ride);
             apply_erg_state(ui, &ride);
             apply_motion(ui, state.lang, &ride);
             state.ride = Some(RideOnScreen {
@@ -800,6 +830,7 @@ fn show_ready(
     ui.set_ride_save_state(0);
     apply_ride_workout(ui, workout);
     apply_ride_plan(ui, plan);
+    clear_ftp_estimate(ui);
     ready_erg_choice(ui, state);
     ui.set_ride_erg_state(0);
     ui.set_ride_erg_watts("".into());
@@ -959,6 +990,7 @@ fn finish_ride(ui: &AppWindow, state: &mut AppState, now: Instant) {
     );
     refresh_chart(ui, shown, now, true);
     apply_ride(ui, &shown.ride, now);
+    apply_ftp_estimate(ui, &shown.ride);
     apply_save(ui, shown);
 }
 
@@ -1038,6 +1070,7 @@ fn tick(ui: &AppWindow, state: &mut AppState, now: Instant) {
     if shown.ride.phase() != Phase::Finished {
         // The guide stays where the clock is; only the delta follows the sensors.
         refresh_player(ui, &shown.ride, &live, shown.ride.elapsed(now));
+        apply_ftp_estimate(ui, &shown.ride);
     }
 }
 
@@ -1844,7 +1877,11 @@ fn main() -> anyhow::Result<()> {
         let state = state.clone();
         ui.global::<Actions>().on_finish_ride(move || {
             let ui = weak.unwrap();
-            finish_ride(&ui, &mut state.borrow_mut(), Instant::now());
+            if ui.get_ride_active() {
+                ui.set_leave_guard(4);
+            } else {
+                finish_ride(&ui, &mut state.borrow_mut(), Instant::now());
+            }
         });
     }
     {

@@ -4,7 +4,22 @@ Exact playback plans come from the account API, introduced by [web PR #95](https
 
 The player uses the recording's active monotonic clock. Pauses freeze the workout, while skipping adds an offset only to the workout timeline. Ramps interpolate linearly. Intensity scales targets between 50% and 150%, then rounds to 5 W and clamps to 0–1000 W, matching the website. The display and ERG transport use that same resolved target. Completing the plan leaves the recorder running for a free cool-down until the rider finishes.
 
-FTP tests expose their timed steps. Automatic ramp-exhaustion detection, FTP estimation and account FTP updates are not included. Recorded FIT files contain measured values; target compliance and workout targets are not exported yet.
+## Ramp test
+
+Ride the five-minute free warm-up, then follow the one-minute steps starting at 100 W. Each step adds 20 W. When you can no longer hold the target, stop pedaling and wait for "Test complete". The ten-minute cooldown starts automatically. Wait for the easy target before turning the pedals again. Use Finish ride to save the recording.
+
+Once the trainer has reported positive power during a work step, ten seconds of zero-watt reports with no positive cadence end the effort. The first such report requests an ERG release, so the resistance cannot step up while the rider rests. Pedaling again before the ten seconds are up continues the ramp. A manual pause, a disconnection, a gap beyond the five-second freshness limit or a positive cadence reading breaks the count. The normal five-second auto-pause still applies during warm-up and returns after the first pedal stroke in recovery.
+
+Only the workout clock jumps to the final step. Recording continues through the stop and cooldown. ERG follows the rider's choice and uses the planned 75 W to 70 W recovery, limited to five-watt targets below 55% of the reference FTP so it stays in zone 1. The work targets stay fixed at every FTP. The FIT file contains measured power and one lap for the ride.
+
+## FTP estimates
+
+Recovery starts without a click. The estimate appears alongside the recovery target and stays in the ride summary. The desktop app saves the result locally and leaves your account FTP unchanged.
+
+- The ramp uses 75% of your best continuous 60 seconds of measured power during the work steps, as [Zwift Insider describes](https://zwiftinsider.com/zwift-ftp-tests/). A partial step counts. For example, 30 seconds at 320 W and 30 seconds at 340 W average 330 W, giving 248 W after rounding. Finishing the recording by hand also scores any valid minute. Only use the estimate if you rode to exhaustion.
+- The 20-minute test uses 95% of average power in the final self-paced effort. The workout must reach cooldown. One missing sample at an effort boundary is allowed, as on the website.
+
+Warm-up, preparation and recovery power never count. The calculation uses one-second recording samples, including real zeros. A pause, a missing power value or a missed second breaks continuity. A ramp can still use a complete minute on either side of the break. An interrupted 20-minute effort cannot yield a result. The estimate is rounded to the nearest watt only after applying the percentage.
 
 ## Trainer control
 

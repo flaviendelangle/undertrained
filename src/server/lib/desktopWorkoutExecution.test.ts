@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { builtInWorkout } from "~/utils/structuredWorkout/builtIn";
+
 import {
   desktopReferenceFtp,
   desktopWorkoutExecution,
@@ -16,6 +18,15 @@ const step = (id: string, power: unknown) => ({
 });
 
 describe("desktop workout execution", () => {
+  it("only marks a personal copy for FTP scoring while its protocol is intact", () => {
+    const copy = builtInWorkout("ramp-test", 200, (key) => key).structure;
+    expect(desktopWorkoutExecution(copy, 250)?.ftpTest).toBe("ramp-test");
+    copy.nodes.splice(1, 1);
+    const edited = desktopWorkoutExecution(copy, 250);
+    expect(edited?.ftpTest).toBeNull();
+    expect(edited?.segments[1]?.startWatts).toBe(120);
+  });
+
   it("expands repeats and preserves ramp endpoints, cadence and free steps", () => {
     const execution = desktopWorkoutExecution(
       {

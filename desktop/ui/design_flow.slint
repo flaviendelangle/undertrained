@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, State, Actions, Overlay, WorkoutRow } from "state.slint";
 import { ActionButton, GlyphButton, Notice, WorkoutChart, PlanBar, Pill, Pulse, Caption, LiveMetric, MetricTile, Page, EmptyPanel, RadioPill, Gauge, Brand, ChartPanel, ZoneDot, StepRow, BuiltInBadge, TextField, BreathingDot } from "widgets.slint";
-import { Copy, AuthForm, DeviceMessage, HelpPanel, SensorTile, WorkoutGrid, LibraryState, LibraryNotices, StepList, SensorCheck, RideNotices, ErgToggle, ErgChoice, ErgStatus, IntensityControl, SkipButton, CadenceCue, SummaryStats, SaveStatus, UploadCard, FolderLine, FolderNotices } from "shared.slint";
+import { Copy, AuthForm, DeviceMessage, HelpPanel, SensorTile, WorkoutGrid, LibraryState, LibraryNotices, StepList, SensorCheck, RideNotices, ErgToggle, ErgChoice, ErgStatus, IntensityControl, SkipButton, CadenceCue, SummaryStats, SaveStatus, TestResult, UploadCard, FolderLine, FolderNotices } from "shared.slint";
 
 // One guided path, the way Zwift and ROUVY walk a rider in. Devices, workout, ride: three
 // numbered steps in the header, one primary action per screen, and a ride screen that
@@ -533,6 +533,7 @@ component TargetPanel inherits Rectangle {
     // The panel's scale: 1 is the default window, the wide ride raises it with the gauge.
     in property <float> unit: 1;
     property <bool> over: State.ride-workout-complete;
+    property <bool> estimated: State.ride-ftp-estimate != "";
     property <color> tone: State.ride-target != "" ? Theme.zone-color(State.ride-target-zone) : Theme.faint;
     border-radius: 16px * root.unit; background: Theme.card.with-alpha(0.85); border-width: 1px; border-color: Theme.border;
     height: content.preferred-height;
@@ -544,8 +545,21 @@ component TargetPanel inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             if State.ride-step-number > 0 && !over: Caption { text: @tr("STEP {} OF {}", State.ride-step-number, State.ride-plan-steps); font-size: 11px * root.unit; horizontal-alignment: right; }
         }
-        if over: Text { text: @tr("Workout complete"); color: Theme.primary; font-size: 24px * root.unit; font-weight: 700; wrap: word-wrap; }
+        if over: Text { text: State.ride-test ? @tr("Test complete") : @tr("Workout complete"); color: Theme.primary; font-size: 24px * root.unit; font-weight: 700; wrap: word-wrap; }
         if over: Text { text: @tr("Keep riding freely, or finish the ride."); color: Theme.muted; font-size: 12px * root.unit; wrap: word-wrap; }
+        // A test's cool-down: the effort is over, the easy target below is all that is
+        // left, and nothing waits on the rider but Finish.
+        if !over && State.test-done: Text { text: @tr("Test complete"); color: Theme.primary; font-size: 24px * root.unit; font-weight: 700; wrap: word-wrap; }
+        if !over && State.test-done: Text { text: @tr("Pedal easily to cool down. Finish the ride when you’re ready."); color: Theme.muted; font-size: 12px * root.unit; wrap: word-wrap; }
+        // The estimate, as soon as the effort is over and for the rest of the ride. It is
+        // frozen by then, so the rider reads it from the bike without a click.
+        if State.test-done: Caption { text: @tr("ESTIMATED FTP"); font-size: 11px * root.unit; }
+        if State.test-done && root.estimated: HorizontalLayout {
+            spacing: 6px * root.unit; alignment: start;
+            Text { text: State.ride-ftp-estimate; color: Theme.primary; font-size: 40px * root.unit; font-weight: 700; vertical-alignment: bottom; font-family: "DejaVu Sans Mono"; }
+            VerticalLayout { alignment: end; padding-bottom: 8px * root.unit; Caption { text: @tr("W"); font-size: 13px * root.unit; } }
+        }
+        if State.test-done && !root.estimated: Text { text: @tr("Not enough continuous power data."); color: Theme.warn; font-size: 13px * root.unit; wrap: word-wrap; }
         if !over: HorizontalLayout {
             spacing: 6px * root.unit; alignment: start;
             Text { text: State.ride-target != "" ? State.ride-target : "—"; color: tone; font-size: 56px * root.unit; font-weight: 700; vertical-alignment: bottom; font-family: "DejaVu Sans Mono"; }
@@ -686,10 +700,13 @@ component FlowHud inherits Rectangle {
     in property <length> stage: 800px;
     property <bool> short: root.stage < 720px;
     property <bool> guided: State.ride-guided;
-    property <bool> soon: State.ride-active && guided && !State.ride-workout-complete && State.ride-step-remaining-seconds > 0 && State.ride-step-remaining-seconds <= 5;
+    property <bool> soon: State.ride-active && guided && !State.ride-workout-complete && !State.ride-ramp-stopping && State.ride-step-remaining-seconds > 0 && State.ride-step-remaining-seconds <= 5;
     // The ride's own pause, after five seconds at zero watts or thirty without any reading:
     // the next pedal stroke ends it.
     property <bool> auto-paused: State.ride-phase == 2 && State.ride-auto-paused;
+    // The ramp test's ten seconds at zero watts: the test ends once they pass, and a
+    // pedal stroke before that carries the step on.
+    property <bool> stopping: State.ride-phase == 1 && State.ride-ramp-stopping;
     // The ride is read from the bike, metres from the screen, so the wide stage grows with
     // the window instead of sitting as an island in it. Every size here derives from the
     // window alone (a size fed back from the layout would loop):
@@ -776,6 +793,10 @@ component FlowHud inherits Rectangle {
                         x: (parent.width - self.width) / 2; y: parent.height - self.height; width: min(parent.width + 2 * root.stage-pad, self.fitted-width); unit: root.unit;
                         text: @tr("Auto-paused: pedal to resume"); tone: Theme.pause;
                     }
+                    if root.stopping: GaugeCallout {
+                        x: (parent.width - self.width) / 2; y: parent.height - self.height; width: min(parent.width + 2 * root.stage-pad, self.fitted-width); unit: root.unit;
+                        text: @tr("The test ends after 10 s at rest");
+                    }
                 }
                 Rectangle { vertical-stretch: 1; }
             }
@@ -795,6 +816,7 @@ component FlowHud inherits Rectangle {
                 HorizontalLayout { alignment: center; PowerGauge { size: 200px; } }
                 if root.soon && !root.auto-paused: GaugeCallout { text: @tr("Next: {}", Copy.step-words(State.ride-next-duration, State.ride-next-target)); }
                 if root.auto-paused: GaugeCallout { text: @tr("Auto-paused: pedal to resume"); tone: Theme.pause; }
+                if root.stopping: GaugeCallout { text: @tr("The test ends after 10 s at rest"); }
                 HorizontalLayout {
                     spacing: 12px;
                     MetricTile { label: @tr("HEART RATE"); value: State.ride-hr; unit: @tr("bpm"); live: State.ride-hr-live; tone: Theme.heart; size: 26px; }
@@ -849,6 +871,7 @@ component FlowSummary inherits Rectangle {
                 Text { text: State.ride-elapsed; color: Theme.ink; font-size: root.narrow ? 28px : 36px; font-weight: 700; vertical-alignment: center; font-family: "DejaVu Sans Mono"; }
             }
             SaveStatus { }
+            if State.ride-guided && State.ride-test: TestResult { }
             SummaryStats { }
             ChartPanel { height: 200px; title: @tr("WHOLE RIDE"); }
             if State.ride-saved: UploadCard { stacked: root.narrow; }

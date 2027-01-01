@@ -1,10 +1,12 @@
 //! Local ride recording. Monotonic clocks drive elapsed time; absent sensor values remain absent.
+mod ftp;
 use crate::{
     sensors::Live,
     speed::{Rider, Simulator},
 };
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
+pub use ftp::FtpEstimate;
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
@@ -34,6 +36,8 @@ pub struct Sample {
 #[derive(Clone, Debug, Serialize)]
 pub struct Summary {
     pub elapsed: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ftp_estimate: Option<FtpEstimate>,
     pub avg_power: Option<f64>,
     pub max_power: Option<f64>,
     pub avg_heart_rate: Option<f64>,
@@ -55,6 +59,9 @@ struct Metadata {
     name: String,
     workout_key: Option<String>,
     started_ms: u64,
+    /// Active seconds when the ramp jumped to recovery, before its scheduled end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ramp_cooldown_elapsed: Option<f64>,
 }
 
 // Bounded so a stalled disk cannot accumulate an unbounded journal backlog. The ride
@@ -203,6 +210,7 @@ pub struct Recording {
     pause_index: u32,
     samples: Vec<Sample>,
     events: Vec<TimerEvent>,
+    ftp_estimate: Option<FtpEstimate>,
     directory: PathBuf,
     disk: Disk,
     saving: bool,
@@ -236,6 +244,7 @@ impl Recording {
             name,
             workout_key,
             started_ms,
+            ramp_cooldown_elapsed: None,
         };
         let disk = Disk::start(directory.clone(), metadata.clone())?;
         Ok(Self {
@@ -248,6 +257,7 @@ impl Recording {
             last_sync: now,
             pause_index: 0,
             samples: vec![],
+            ftp_estimate: None,
             events: vec![TimerEvent {
                 timestamp_ms: started_ms,
                 running: true,
@@ -275,6 +285,24 @@ impl Recording {
             + self
                 .running_since
                 .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64())
+    }
+    /// Save the shortened test boundary with the finished ride. The samples and
+    /// timer events keep their original timestamps throughout recovery.
+    pub fn mark_ramp_cooldown(&mut self, now: Instant) {
+        self.metadata.ramp_cooldown_elapsed = Some(self.elapsed(now));
+    }
+    pub fn score_ftp(&mut self, effort: std::ops::Range<f64>, ramp: bool) {
+        let start = self.samples.partition_point(|s| s.elapsed < effort.start);
+        let work = &self.samples[start..];
+        let work = &work[..work.partition_point(|s| s.elapsed < effort.end)];
+        self.ftp_estimate = if ramp {
+            FtpEstimate::ramp(work)
+        } else {
+            FtpEstimate::twenty_minutes(work)
+        };
+    }
+    pub fn ftp_estimate(&self) -> Option<FtpEstimate> {
+        self.ftp_estimate
     }
     fn timestamp(&self, now: Instant) -> u64 {
         self.metadata
@@ -449,6 +477,7 @@ impl Recording {
         let avg_speed = (max_speed.is_some() && elapsed > 0.0).then(|| self.distance / elapsed);
         Summary {
             elapsed,
+            ftp_estimate: self.ftp_estimate,
             avg_power,
             max_power,
             avg_heart_rate,

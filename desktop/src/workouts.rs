@@ -173,7 +173,7 @@ fn convert_workouts(response: Response) -> Result<Vec<Workout>, LoadError> {
             reference_ftp: None,
             summary: w.summary,
             profile: w.profile,
-            execution: w.execution.filter(crate::player::Plan::valid),
+            execution: w.execution.and_then(crate::player::Plan::for_playback),
         });
     }
     for w in response.built_in_workouts {
@@ -197,7 +197,7 @@ fn convert_workouts(response: Response) -> Result<Vec<Workout>, LoadError> {
             reference_ftp: Some(w.reference_ftp),
             summary: w.summary,
             profile: w.profile,
-            execution: w.execution.filter(crate::player::Plan::valid),
+            execution: w.execution.and_then(crate::player::Plan::for_playback),
         });
     }
     Ok(workouts)
@@ -399,6 +399,24 @@ mod tests {
                 .execution
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_low_reference_ftp_only_limits_the_ramp_tests_recovery_to_zone_one() {
+        let response = serde_json::json!({"workouts": [], "builtInWorkouts": [{
+            "id": "ramp-test", "name": "Ramp test", "durationLabel": "11 min",
+            "durationSeconds": 660, "referenceFtp": 100, "summary": "", "profile": [],
+            "execution": {"referenceFtp": 100, "ftpTest": "ramp-test", "segments": [
+                {"durationSeconds": 60, "startWatts": 100, "endWatts": 100, "intensity": "work"},
+                {"durationSeconds": 600, "startWatts": 75, "endWatts": 70, "intensity": "cooldown"}
+            ]}
+        }]});
+        let catalog = convert(serde_json::from_value(response).unwrap()).unwrap();
+        let plan = catalog.workouts[0].execution.clone().unwrap();
+        let player = crate::player::Player::new(plan);
+        assert_eq!(player.snapshot(0.0).target_watts, Some(100));
+        assert_eq!(player.snapshot(60.0).target_watts, Some(50));
+        assert_eq!(player.snapshot(659.0).target_watts, Some(50));
     }
 
     #[test]
