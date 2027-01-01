@@ -181,9 +181,7 @@ export function WorkoutBuilder({ workout }: WorkoutBuilderProps) {
               placeholder={t("workouts.namePlaceholder")}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              // Full width on its own row below `md`: sharing a row with the
-              // sport toggle squeezes the name down to a few characters at 390 px.
-              className="border-input bg-background focus-visible:ring-ring h-9 w-full min-w-0 rounded-md border px-3 text-sm outline-none focus-visible:ring-1 md:w-auto md:flex-1"
+              className="border-input bg-background focus-visible:ring-ring h-10 w-full min-w-0 rounded-md border px-3 text-base outline-none focus-visible:ring-1"
             />
             <WorkoutSportToggle
               value={editor.sport}
