@@ -1098,8 +1098,12 @@ mod tests {
             power(&mut sensors, watts, at(s));
             ride.tick(&sensors, None, at(s));
         }
-        ride.finish(at(1050));
-        settle(&mut ride, &sensors, at(1050), |r| *r.save() == Save::Saved);
+        // A final surge lasting half a second cannot replace a full second of work.
+        power(&mut sensors, 600, at(1050));
+        ride.tick(&sensors, None, at(1050));
+        let finish = at(1050) + Duration::from_millis(500);
+        ride.finish(finish);
+        settle(&mut ride, &sensors, finish, |r| *r.save() == Save::Saved);
         let saved: serde_json::Value = serde_json::from_slice(
             &fs::read(ride.recording().directory().join("ride.json")).unwrap(),
         )

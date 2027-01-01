@@ -294,11 +294,14 @@ impl Recording {
     pub fn score_ftp(&mut self, effort: std::ops::Range<f64>, ramp: bool) {
         let start = self.samples.partition_point(|s| s.elapsed < effort.start);
         let work = &self.samples[start..];
-        let work = &work[..work.partition_point(|s| s.elapsed < effort.end)];
         self.ftp_estimate = if ramp {
-            FtpEstimate::ramp(work)
+            // Samples are stamped at the start of a second. A manual finish can
+            // truncate the last one before it counts toward a full minute.
+            let end = work.partition_point(|s| s.elapsed + 1.0 <= effort.end);
+            FtpEstimate::ramp(&work[..end])
         } else {
-            FtpEstimate::twenty_minutes(work)
+            let end = work.partition_point(|s| s.elapsed < effort.end);
+            FtpEstimate::twenty_minutes(&work[..end])
         };
     }
     pub fn ftp_estimate(&self) -> Option<FtpEstimate> {

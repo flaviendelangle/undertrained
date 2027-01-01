@@ -196,10 +196,15 @@ pub async fn run<T: Transport>(
                 }
                 started = true;
                 if lost.has_changed().unwrap_or(true) {
-                    // A permission lost while starting is asked for once more; a refusal
-                    // now is final.
                     lost.borrow_and_update();
+                    held = false;
+                    // A pause needs no more commands. A replacement target can
+                    // request control above without repeating Start/Resume.
+                    if superseded(&desired, req) {
+                        return Ok(false);
+                    }
                     io.request(vec![0]).await?;
+                    held = true;
                 }
             }
             if superseded(&desired, req) {
@@ -638,6 +643,57 @@ mod tests {
         ack.send(Ok(())).unwrap();
         task.await.unwrap();
     }
+    #[tokio::test]
+    async fn only_a_replacement_target_reacquires_control_after_loss_during_start() {
+        for replacement in [None, Some(205)] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (desired, d) = watch::channel(None);
+            let (loss, l) = watch::channel(0);
+            let (events, mut ev) = mpsc::unbounded_channel();
+            let task = tokio::spawn(run(
+                Mock { tx },
+                PowerRange::parse(&[0, 0, 0xe8, 3, 1, 0]).unwrap(),
+                d,
+                l,
+                events,
+            ));
+            desired
+                .send(Some(Request {
+                    request: 1,
+                    watts: Some(200),
+                }))
+                .unwrap();
+            let (cmd, grant) = rx.recv().await.unwrap();
+            assert_eq!(cmd, [0]);
+            grant.send(Ok(())).unwrap();
+            let (cmd, start) = rx.recv().await.unwrap();
+            assert_eq!(cmd, [7]);
+            loss.send(1).unwrap();
+            desired
+                .send(Some(Request {
+                    request: 2,
+                    watts: replacement,
+                }))
+                .unwrap();
+            start.send(Err(Failure::Rejected(5))).unwrap();
+            if let Some(watts) = replacement {
+                let [lo, hi] = watts.to_le_bytes();
+                for expected in [vec![0], vec![5, lo, hi]] {
+                    let (cmd, ack) = rx.recv().await.unwrap();
+                    assert_eq!(cmd, expected);
+                    ack.send(Ok(())).unwrap();
+                }
+            }
+            tokio::select! {
+                cmd = rx.recv() => panic!("Unexpected command after Start: {:?}", cmd.map(|c| c.0)),
+                event = ev.recv() => assert!(matches!(event,
+                    Some(Event::Erg { request: 2, result: Ok(applied) }) if applied == replacement
+                )),
+            }
+            task.abort();
+        }
+    }
+
     #[tokio::test]
     async fn rejected_control_does_not_send_power_or_retry() {
         let (tx, mut rx) = mpsc::unbounded_channel();
