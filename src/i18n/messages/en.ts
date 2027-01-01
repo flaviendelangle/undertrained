@@ -526,12 +526,6 @@ const en = {
     noLoginRequired: "No login required",
     privacyPolicy: "Privacy Policy",
     learnAbout: "Learn about {title}",
-    tool: {
-      paceCalculator: "Pace Calculator",
-      racePredictor: "Race Predictor",
-      zoneCalculator: "Zone Calculator",
-      gearCalculator: "Gear Calculator",
-    },
     desktop: {
       title: "Connect Undertrained Indoor",
       signedInAs: "Signed in as {name}",

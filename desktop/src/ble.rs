@@ -64,6 +64,7 @@ impl Transport for BleControl {
             Duration::from_secs(3),
         )
         .await;
+        tracing::debug!(command = ?bytes, ?result, "FTMS command");
         if matches!(&result, Err(Failure::Link(_))) {
             // There is no transaction id in FTMS indications. Retire the connection
             // after uncertainty so a late indication cannot accept a later command.
@@ -123,13 +124,18 @@ async fn connect(
     let sample_events = events.clone();
     let task = tokio::spawn(async move {
         while let Some(notification) = stream.next().await {
+            // The trainer's own words, for diagnosing a model that answers differently.
             if notification.uuid == uuid(0x2ad9) {
+                tracing::debug!(reply = ?notification.value, "FTMS control point");
                 let _ = responses.send(notification.value);
                 continue;
             }
-            if notification.uuid == uuid(0x2ada) && notification.value.first() == Some(&0xff) {
-                loss.send_modify(|n| *n = n.wrapping_add(1));
-                let _ = responses.send(vec![0xff]);
+            if notification.uuid == uuid(0x2ada) {
+                tracing::debug!(status = ?notification.value, "FTMS machine status");
+                if notification.value.first() == Some(&0xff) {
+                    loss.send_modify(|n| *n = n.wrapping_add(1));
+                    let _ = responses.send(vec![0xff]);
+                }
                 continue;
             }
             let reading = if notification.uuid == uuid(0x2ad2) {

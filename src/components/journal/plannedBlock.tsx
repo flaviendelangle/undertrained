@@ -23,7 +23,7 @@ export function plannedBlockStyle(color: string): React.CSSProperties {
  * fills its slot, the month chip stretches to the cell) and interactivity.
  */
 export const PLANNED_BLOCK_CLASS =
-  "flex min-w-0 flex-col gap-0.5 overflow-hidden rounded border border-dashed px-1 py-0.5 text-left leading-tight";
+  "flex min-w-0 flex-col gap-0.5 overflow-hidden rounded border border-dashed px-1 py-0.5 text-left leading-tight @max-[5rem]/slot:items-center @max-[5rem]/slot:px-0";
 
 /** The inner content of a planned block, shared by every variant. */
 export function PlannedBlockBody({
@@ -54,7 +54,7 @@ export function PlannedBlockBody({
         <Icon className="size-3 shrink-0" style={{ color: config.color }} />
         <span
           className={cn(
-            "text-foreground truncate font-medium",
+            "text-foreground truncate font-medium @max-[5rem]/slot:hidden",
             variant === "card" ? "text-sm" : "text-xs",
           )}
         >
@@ -63,15 +63,20 @@ export function PlannedBlockBody({
         {trailing}
       </span>
       {!compact && (
-        <span
-          className={cn(
-            "text-muted-foreground truncate tabular-nums",
-            variant === "card" ? "text-xs" : "text-[11px]",
-          )}
-        >
-          {time != null && <>{time} · </>}
-          {formatCompactDuration(durationSeconds, { subHour: "min" })}
-        </span>
+        <>
+          <span className="hidden text-[11px] leading-none tabular-nums @max-[2.25rem]/slot:text-[10px] @min-[1.875rem]/slot:@max-[5rem]/slot:block">
+            {formatCompactDuration(durationSeconds)}
+          </span>
+          <span
+            className={cn(
+              "text-muted-foreground truncate tabular-nums @max-[5rem]/slot:hidden",
+              variant === "card" ? "text-xs" : "text-[11px]",
+            )}
+          >
+            {time != null && <>{time} · </>}
+            {formatCompactDuration(durationSeconds, { subHour: "min" })}
+          </span>
+        </>
       )}
     </>
   );

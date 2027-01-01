@@ -1,7 +1,6 @@
 import * as React from "react";
 
 import { addDays, format } from "date-fns";
-import { enGB } from "date-fns/locale/en-GB";
 import { ChevronDownIcon } from "lucide-react";
 
 import { Select as SelectPrimitive } from "@base-ui/react/select";
@@ -13,7 +12,7 @@ import {
   SelectItem,
   SelectLabel,
 } from "~/components/ui/select";
-import { useT } from "~/i18n/useT";
+import { useLocale, useT } from "~/i18n/useT";
 import { cn } from "~/lib/utils";
 
 import {
@@ -31,8 +30,8 @@ import type { JournalWeek } from "./useJournalWeeks";
 const VIRTUALIZER_OVERSCAN = 3;
 
 // Monday → Sunday short labels, derived once via a known Monday (1 Jan 2024).
-const DAY_NAMES = Array.from({ length: 7 }, (_, i) =>
-  format(addDays(new Date(2024, 0, 1), i), "EEE", { locale: enGB }),
+const WEEKDAYS = Array.from({ length: 7 }, (_, index) =>
+  addDays(new Date(2024, 0, 1), index),
 );
 
 function HeaderCell({
@@ -45,7 +44,7 @@ function HeaderCell({
   return (
     <div
       className={cn(
-        "border-border flex items-center px-2 py-2 not-first:border-l",
+        "border-border flex items-center px-2 py-2 not-first:border-l @max-3xl/month:justify-center @max-3xl/month:px-0 @max-3xl/month:text-[10px]",
         className,
       )}
     >
@@ -74,6 +73,7 @@ function JournalMonthViewImpl({
   onVisibleWeekChange: (weekStart: Date) => void;
 }) {
   const t = useT();
+  const { dateLocale } = useLocale();
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
   const rowVirtualizer = useVirtualizer({
@@ -120,7 +120,7 @@ function JournalMonthViewImpl({
     Math.max(0, Math.floor((rowVirtualizer.scrollOffset ?? 0) / ROW_HEIGHT)),
   );
   const visibleWeekStart = weeks[topIndex]?.weekStart ?? new Date();
-  const visibleMonth = format(visibleWeekStart, "MMM", { locale: enGB });
+  const visibleMonth = format(visibleWeekStart, "MMM", { locale: dateLocale });
   const visibleYear = visibleWeekStart.getFullYear();
   // The visible month as the picker's selected value (`yyyy-MM`), so the Select
   // opens scrolled to it. Always matches one item: `buildMonthGroups` covers
@@ -149,8 +149,11 @@ function JournalMonthViewImpl({
   };
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-      <div className="min-w-150 md:min-w-194" role="grid">
+    <div
+      ref={scrollRef}
+      className="@container/month min-h-0 flex-1 overflow-auto"
+    >
+      <div role="grid">
         <div
           role="row"
           className={cn(
@@ -169,9 +172,9 @@ function JournalMonthViewImpl({
           >
             <SelectPrimitive.Trigger
               title={t("journal.jumpToMonth")}
-              className="border-border hover:bg-background/60 flex cursor-pointer flex-col items-start justify-center gap-0.5 px-2 py-2 leading-none uppercase tabular-nums transition-colors outline-none"
+              className="border-border hover:bg-background/60 flex cursor-pointer flex-col items-start justify-center gap-0.5 px-2 py-2 leading-none uppercase tabular-nums transition-colors outline-none @max-3xl/month:items-center @max-3xl/month:px-0 @max-3xl/month:text-[10px]"
             >
-              <span className="text-foreground flex items-center gap-1 font-semibold">
+              <span className="text-foreground flex items-center gap-1 font-semibold @max-3xl/month:gap-0.5">
                 <SelectPrimitive.Value>
                   {() => visibleMonth}
                 </SelectPrimitive.Value>
@@ -188,17 +191,19 @@ function JournalMonthViewImpl({
                       key={month.toISOString()}
                       value={format(month, "yyyy-MM")}
                     >
-                      {format(month, "MMMM", { locale: enGB })}
+                      {format(month, "MMMM", { locale: dateLocale })}
                     </SelectItem>
                   ))}
                 </SelectGroup>
               ))}
             </SelectContent>
           </SelectPrimitive.Root>
-          {DAY_NAMES.map((name) => (
-            <HeaderCell key={name}>{name}</HeaderCell>
+          {WEEKDAYS.map((day) => (
+            <HeaderCell key={day.getDay()}>
+              {format(day, "EEE", { locale: dateLocale })}
+            </HeaderCell>
           ))}
-          <HeaderCell className="bg-accent sticky right-0 z-20">
+          <HeaderCell className="@max-3xl/month:hidden">
             {t("journal.summary")}
           </HeaderCell>
         </div>

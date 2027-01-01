@@ -64,15 +64,27 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>, scene: &str) {
             ui.set_ride_power("0".into());
             ui.set_ride_cadence("0".into());
         }
-        // A long built-in test, as the ramp test is: twenty timed steps to lay out.
         "ready-test" => {
-            ui.global::<Actions>()
-                .invoke_select_workout("b:fixture-step-test".into());
-            long_test(ui);
+            ramp_plan(ui);
+            ui.set_ride_summary(RAMP_SUMMARY.into());
+            // No trainer paired: the check has to say so and Start stays off.
+            ui.set_trainer_state(0);
+            ui.set_trainer_name("".into());
+            ui.set_resistance_state(0);
+            ui.set_hr_state(0);
+            ui.set_hr_name("".into());
+            ui.set_ride_power_live(false);
+            ui.set_ride_hr_live(false);
+            ui.set_ride_cadence_live(false);
         }
         "riding" | "paused" => {
             ui.global::<Actions>().invoke_select_workout("p:2".into());
             riding(ui, scene == "paused");
+        }
+        "finishing" | "finishing-paused" => {
+            ui.global::<Actions>().invoke_select_workout("p:2".into());
+            riding(ui, scene == "finishing-paused");
+            ui.set_leave_guard(4);
         }
         // The ride paused itself after five seconds without watts; ERG released the target.
         "auto-paused" => {
@@ -107,50 +119,137 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>, scene: &str) {
             riding(ui, false);
             finished(ui);
         }
+        "ramp-stopping" | "ramp-cooldown" => {
+            let mut player = ramp_plan(ui);
+            let stopping = scene == "ramp-stopping";
+            // Stop at 17:58, two seconds before the 360 W step. Recovery starts at 18:08.
+            let (elapsed, power, cadence, hr) = if stopping {
+                (1087.0, 0.0, 0.0, 176.0)
+            } else {
+                player.finish_ramp(1088.0);
+                (1148.0, 78.0, 72.0, 151.0)
+            };
+            let live = crate::Live {
+                power: Some(power),
+                cadence: Some(cadence),
+                heart_rate: Some(hr),
+            };
+            ui.set_ride_present(true);
+            ui.set_ride_phase(1);
+            ui.set_ride_elapsed(crate::recording_view::elapsed(elapsed).into());
+            ui.set_ride_ramp_stopping(stopping);
+            ui.set_ride_erg_enabled(true);
+            ui.set_ride_erg_state(if stopping { 3 } else { 2 });
+            ui.set_ride_erg_watts(if stopping { "" } else { "75" }.into());
+            ui.set_ride_speed(if stopping { "31.2" } else { "17.4" }.into());
+            ui.set_ride_distance(if stopping { "8.71" } else { "9.86" }.into());
+            // The best continuous minute was the 340 W step: the estimate is known from
+            // the first second of recovery and never changes afterwards.
+            if !stopping {
+                estimate(ui, Some((255, 340)));
+            }
+            crate::apply_live(ui, &live);
+            crate::refresh_step(ui, &player, &live, elapsed);
+            let plan = player.plan();
+            let scale = crate::plan_ceiling(plan) / 100.0 * plan.reference_ftp;
+            let target = f64::from(player.snapshot(elapsed).target_watts.unwrap());
+            ui.set_ride_target_level((target / scale) as f32);
+            ui.set_ride_band_level((crate::recording_view::power_tolerance(target) / scale) as f32);
+            ui.set_ride_power_level((power / scale) as f32);
+            ui.set_ride_power_zone(1);
+            chart(ui, false);
+        }
+        // The ramp's summary: ridden to exhaustion and through the cool-down, finished by
+        // hand during the ramp with a valid minute behind, and ended without usable power.
+        "ramp-finished" | "ramp-finished-early" | "ramp-finished-missing" => {
+            let mut player = ramp_plan(ui);
+            let (elapsed, ftp) = match scene {
+                "ramp-finished-early" => (1012.0, Some((240, 320))),
+                "ramp-finished-missing" => (1148.0, None),
+                _ => (1748.0, Some((255, 340))),
+            };
+            if scene != "ramp-finished-early" {
+                player.finish_ramp(1088.0);
+            }
+            finished_test(ui, &player, elapsed, ftp);
+            ui.set_ride_avg_power("201 W".into());
+            ui.set_ride_max_power("352 W".into());
+            ui.set_ride_max_hr("183 bpm".into());
+            ui.set_ride_distance("13.92".into());
+            ui.set_ride_avg_speed("28.7".into());
+            ui.set_ride_max_speed("44.1".into());
+            ui.set_ride_folder(
+                "/home/flavien/.local/share/undertrained-indoor/rides/2026-12-16-ramp-test".into(),
+            );
+            ui.set_ride_activity_name("Ramp test".into());
+        }
+        // The 20-minute test, before the ride and on its summary.
+        "ready-test-20" => {
+            twenty_plan(ui);
+        }
+        "test-20-finished" => {
+            let player = twenty_plan(ui);
+            finished_test(ui, &player, 2520.0, Some((249, 262)));
+            ui.set_ride_avg_power("188 W".into());
+            ui.set_ride_max_power("339 W".into());
+            ui.set_ride_max_hr("179 bpm".into());
+            ui.set_ride_distance("22.46".into());
+            ui.set_ride_avg_speed("32.1".into());
+            ui.set_ride_max_speed("43.0".into());
+            ui.set_ride_folder(
+                "/home/flavien/.local/share/undertrained-indoor/rides/2026-12-16-20-minute-ftp-test"
+                    .into(),
+            );
+            ui.set_ride_activity_name("20-minute FTP test".into());
+        }
         _ => eprintln!("Unknown scene {scene}; showing the login screen"),
     }
 }
 
-/// Replace the fixture test's two steps with a ramp of twenty, the way the real ramp test
-/// arrives, so long step lists can be reviewed.
-fn long_test(ui: &AppWindow) {
-    let steps: Vec<crate::PlanStep> = (0..20)
-        .map(|i| crate::PlanStep {
-            duration: if i == 0 { "5:00".into() } else { "1:00".into() },
-            target: format!("{} %", 50 + i * 6).into(),
-            role: if i == 0 { 1 } else { 2 },
-            zone: (1 + i / 4).min(7),
-            share: if i == 0 { 5.0 / 24.0 } else { 1.0 / 24.0 },
-            cadence: "".into(),
-            note: "".into(),
-        })
-        .collect();
-    let plan: Vec<crate::ProfileStep> = steps
-        .iter()
-        .scan(0.0_f32, |start, s| {
-            let at = *start;
-            *start += s.share;
-            Some(crate::ProfileStep {
-                start: at,
-                share: s.share,
-                height: 0.25 + 0.035 * s.zone as f32 * 3.0,
-                zone: s.zone,
-            })
-        })
-        .collect();
-    ui.set_ride_plan_steps(steps.len() as i32);
-    ui.set_ride_steps(ModelRc::new(VecModel::from(steps)));
-    ui.set_ride_plan(ModelRc::new(VecModel::from(plan)));
-    ui.set_ride_plan_total("24:00".into());
-    // No trainer paired: the check has to say so and Start stays off.
-    ui.set_trainer_state(0);
-    ui.set_trainer_name("".into());
-    ui.set_resistance_state(0);
-    ui.set_hr_state(0);
-    ui.set_hr_name("".into());
-    ui.set_ride_power_live(false);
-    ui.set_ride_hr_live(false);
-    ui.set_ride_cadence_live(false);
+/// The server's own summary of the ramp test, as the workout card carries it.
+const RAMP_SUMMARY: &str = "5 min easy, then 1-minute steps starting at 100 W and increasing by 20 W, up to 640 W. Stop pedaling when you cannot hold the target. After 10 seconds, a 10-minute cooldown starts. FTP is estimated from 75% of your best continuous minute during the ramp.";
+
+/// The estimate as Rust projects it: the rounded FTP and the measured watts behind it,
+/// or nothing when the test's power data was missing.
+fn estimate(ui: &AppWindow, ftp: Option<(u16, u16)>) {
+    ui.set_ride_ftp_estimate(ftp.map(|(w, _)| w.to_string()).unwrap_or_default().into());
+    ui.set_ride_ftp_source(ftp.map(|(_, w)| w.to_string()).unwrap_or_default().into());
+}
+
+/// A test's summary: the fixture ride's figures, the plan where `elapsed` left it (the
+/// cool-down or the ramp step the rider finished in) and the estimate, if any.
+fn finished_test(
+    ui: &AppWindow,
+    player: &crate::player::Player,
+    elapsed: f64,
+    ftp: Option<(u16, u16)>,
+) {
+    finished(ui);
+    ui.set_ride_elapsed(crate::recording_view::elapsed(elapsed).into());
+    let live = crate::sensors::Live::default();
+    crate::refresh_step(ui, player, &live, elapsed);
+    estimate(ui, ftp);
+}
+
+fn twenty_plan(ui: &AppWindow) -> crate::player::Player {
+    ui.global::<Actions>()
+        .invoke_select_workout("b:fixture-step-test".into());
+    let plan = crate::smoke::fixture_ftp_plan("ftp-test-20");
+    ui.set_ride_name("20-minute FTP test".into());
+    ui.set_ride_meta("45 min".into());
+    ui.set_ride_summary("5 min progressive warm-up, three 20-second openers, 3 min easy, 5 min hard, and 6 min easy. Then a self-paced 20-minute test with ERG released, followed by 5 min cooldown. FTP is estimated from 95% of your average test power.".into());
+    crate::apply_ride_plan(ui, Some(&plan));
+    crate::player::Player::new(plan)
+}
+
+fn ramp_plan(ui: &AppWindow) -> crate::player::Player {
+    ui.global::<Actions>()
+        .invoke_select_workout("b:fixture-step-test".into());
+    let plan = crate::smoke::fixture_ftp_plan("ramp-test");
+    ui.set_ride_name("Ramp test".into());
+    ui.set_ride_meta("Variable, up to 43 min".into());
+    crate::apply_ride_plan(ui, Some(&plan));
+    crate::player::Player::new(plan)
 }
 
 fn signed_in(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {

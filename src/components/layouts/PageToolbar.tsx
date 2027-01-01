@@ -37,7 +37,11 @@ export function PageToolbar({
   backHref?: string;
   actions?: ReactNode;
   children?: ReactNode;
-  tabs?: { label: string; items: readonly PageToolbarTab[] };
+  tabs?: {
+    label: string;
+    items: readonly PageToolbarTab[];
+    stackOnMobile?: boolean;
+  };
 }) {
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
@@ -60,12 +64,16 @@ export function PageToolbar({
     <Toolbar.Root
       render={<header />}
       aria-label={title}
-      className="border-border bg-background flex min-h-14 min-w-0 shrink-0 items-stretch gap-4 border-b px-4 md:min-h-16"
+      className={cn(
+        "border-border bg-background flex min-h-14 min-w-0 shrink-0 items-stretch gap-4 border-b px-4 md:min-h-16",
+        tabs?.stackOnMobile && "max-sm:flex-wrap max-sm:gap-y-0",
+      )}
     >
       <div
         className={cn(
           "flex min-w-0 items-center gap-2 py-2",
           tabs ? "shrink-0" : "flex-1",
+          tabs?.stackOnMobile && "max-sm:min-h-11",
         )}
       >
         {backHref && (
@@ -87,7 +95,10 @@ export function PageToolbar({
         <nav
           ref={navRef}
           aria-label={tabs.label}
-          className="flex min-w-0 flex-1 [scrollbar-width:thin] items-stretch gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain md:gap-4"
+          className={cn(
+            "flex min-w-0 flex-1 [scrollbar-width:thin] items-stretch gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain md:gap-4",
+            tabs.stackOnMobile && "max-sm:order-last max-sm:basis-full",
+          )}
         >
           {tabs.items.map(({ label, icon: TabIcon, href, active }) => (
             <Toolbar.Link

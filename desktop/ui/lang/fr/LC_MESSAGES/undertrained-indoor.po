@@ -424,6 +424,18 @@ msgstr "Impossible d'ouvrir le dossier des enregistrements."
 msgid "Finish ride"
 msgstr "Terminer la sortie"
 
+msgid "Finish this ride?"
+msgstr "Terminer cette sortie ?"
+
+msgid "The recording stops here and is saved on this computer. To take a break instead, keep recording and press Pause."
+msgstr "L'enregistrement s'arrête ici et la sortie est sauvegardée sur cet ordinateur. Pour souffler un moment, continuez l'enregistrement et appuyez sur Pause."
+
+msgid "The recording stops here and is saved on this computer. Resume picks the ride up where it stopped."
+msgstr "L'enregistrement s'arrête ici et la sortie est sauvegardée sur cet ordinateur. Reprendre relance la sortie là où elle s'est arrêtée."
+
+msgid "Stay paused"
+msgstr "Rester en pause"
+
 msgid "Free ride"
 msgstr "Sortie libre"
 
@@ -929,8 +941,56 @@ msgstr "En pause depuis {}. La sortie s'est mise en pause d'elle-même après 5 
 msgid "The steps are timed from the plan and the target is shown at every moment. With ERG on, a trainer that supports it sets the resistance to the target; off, you follow the target yourself. No FTP result is computed. Speed and distance are simulated from power."
 msgstr "Les étapes sont chronométrées d'après le plan et la cible est affichée à chaque instant. Avec l'ERG activé, un home trainer compatible règle la résistance sur la cible ; désactivé, vous suivez la cible vous-même. Aucun résultat FTP n'est calculé. La vitesse et la distance sont simulées à partir de la puissance."
 
-msgid "Built-in test: the steps are timed and the target is shown, but no FTP result is computed and the test does not end on its own. Finish the ride yourself once you cannot hold the target. Speed and distance are simulated from power."
-msgstr "Test intégré : les étapes sont chronométrées et la cible affichée, mais aucun résultat FTP n'est calculé et le test ne s'arrête pas de lui-même. Terminez la sortie vous-même dès que vous ne tenez plus la cible. La vitesse et la distance sont simulées à partir de la puissance."
+msgid "When you can no longer hold the target, stop pedaling. Wait for the cool-down to start before pedaling again."
+msgstr "Quand vous ne pouvez plus tenir la cible, arrêtez de pédaler. Attendez le début de la récupération avant de pédaler à nouveau."
 
-msgid "Built-in test: no FTP result is computed and the test does not end on its own. Finish the ride once you cannot hold the target."
-msgstr "Test intégré : aucun résultat FTP n'est calculé et le test ne s'arrête pas de lui-même. Terminez la sortie dès que vous ne tenez plus la cible."
+msgid "Recording continues until you finish the ride."
+msgstr "L’enregistrement continue jusqu’à ce que vous terminiez la sortie."
+
+msgid "Test complete"
+msgstr "Test terminé"
+
+msgid "Pedal easily to cool down. Finish the ride when you’re ready."
+msgstr "Pédalez tranquillement pour récupérer. Terminez la sortie quand vous le souhaitez."
+
+msgid "The test ends after 10 s at rest"
+msgstr "Le test se termine après 10 s à l’arrêt"
+
+msgid "ERG released while you rest"
+msgstr "Résistance relâchée pendant l’arrêt"
+
+msgid "When you can no longer hold the target, stop pedaling. After 10 seconds at zero watts, the cool-down starts and your estimated FTP appears, 75% of your best continuous minute. Your account FTP is not changed. Speed and distance are simulated from power."
+msgstr "Quand vous ne pouvez plus tenir la cible, arrêtez de pédaler. Après 10 secondes à zéro watt, la récupération démarre et votre FTP estimée s’affiche, 75 % de votre meilleure minute continue. La FTP de votre compte n’est pas modifiée. La vitesse et la distance sont simulées à partir de la puissance."
+
+msgid "Ride the 20-minute effort as hard as you can hold, with ERG released. Your estimated FTP, 95% of its average power, appears once the cool-down starts. Your account FTP is not changed. Speed and distance are simulated from power."
+msgstr "Tenez l’effort de 20 minutes le plus fort possible, sans ERG. Votre FTP estimée, 95 % de sa puissance moyenne, s’affiche au début de la récupération. La FTP de votre compte n’est pas modifiée. La vitesse et la distance sont simulées à partir de la puissance."
+
+msgid "75% of your best continuous minute, {} W."
+msgstr "75 % de votre meilleure minute continue, {} W."
+
+msgid "95% of your average power over the 20 minutes, {} W."
+msgstr "95 % de votre puissance moyenne sur les 20 minutes, {} W."
+
+msgid "Your estimated FTP appears once the 20-minute effort is complete."
+msgstr "Votre FTP estimée s’affiche une fois l’effort de 20 minutes terminé."
+
+msgid "ESTIMATED FTP"
+msgstr "FTP ESTIMÉE"
+
+msgid "Not enough continuous power data."
+msgstr "Données de puissance continues insuffisantes."
+
+msgid "Test ended manually. Only use this estimate if you rode to exhaustion."
+msgstr "Test terminé manuellement. Utilisez cette estimation uniquement si vous avez pédalé jusqu’à épuisement."
+
+msgid "Your account FTP is unchanged. Update it on the Undertrained website to use this value."
+msgstr "La FTP de votre compte reste inchangée. Modifiez-la sur le site Undertrained pour utiliser cette valeur."
+
+msgid "Test incomplete or power data missing. No FTP estimate is available."
+msgstr "Test incomplet ou données de puissance manquantes. Aucune estimation FTP disponible."
+
+msgid "Test complete."
+msgstr "Test terminé."
+
+msgid "Test stopped during step {} of {}."
+msgstr "Test arrêté pendant l'étape {} sur {}."

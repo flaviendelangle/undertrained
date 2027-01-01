@@ -1,10 +1,12 @@
 //! Local ride recording. Monotonic clocks drive elapsed time; absent sensor values remain absent.
+mod ftp;
 use crate::{
     sensors::Live,
     speed::{Rider, Simulator},
 };
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
+pub use ftp::FtpEstimate;
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
@@ -34,6 +36,8 @@ pub struct Sample {
 #[derive(Clone, Debug, Serialize)]
 pub struct Summary {
     pub elapsed: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ftp_estimate: Option<FtpEstimate>,
     pub avg_power: Option<f64>,
     pub max_power: Option<f64>,
     pub avg_heart_rate: Option<f64>,
@@ -55,6 +59,9 @@ struct Metadata {
     name: String,
     workout_key: Option<String>,
     started_ms: u64,
+    /// Active seconds when the ramp jumped to recovery, before its scheduled end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ramp_cooldown_elapsed: Option<f64>,
 }
 
 // Bounded so a stalled disk cannot accumulate an unbounded journal backlog. The ride
@@ -197,11 +204,13 @@ pub struct Recording {
     origin: Instant,
     running_since: Option<Instant>,
     accumulated: f64,
+    /// The second of the running clock the last sample stands for.
     last_sample: Option<Instant>,
     last_sync: Instant,
     pause_index: u32,
     samples: Vec<Sample>,
     events: Vec<TimerEvent>,
+    ftp_estimate: Option<FtpEstimate>,
     directory: PathBuf,
     disk: Disk,
     saving: bool,
@@ -235,6 +244,7 @@ impl Recording {
             name,
             workout_key,
             started_ms,
+            ramp_cooldown_elapsed: None,
         };
         let disk = Disk::start(directory.clone(), metadata.clone())?;
         Ok(Self {
@@ -247,6 +257,7 @@ impl Recording {
             last_sync: now,
             pause_index: 0,
             samples: vec![],
+            ftp_estimate: None,
             events: vec![TimerEvent {
                 timestamp_ms: started_ms,
                 running: true,
@@ -275,6 +286,27 @@ impl Recording {
                 .running_since
                 .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64())
     }
+    /// Save the shortened test boundary with the finished ride. The samples and
+    /// timer events keep their original timestamps throughout recovery.
+    pub fn mark_ramp_cooldown(&mut self, now: Instant) {
+        self.metadata.ramp_cooldown_elapsed = Some(self.elapsed(now));
+    }
+    pub fn score_ftp(&mut self, effort: std::ops::Range<f64>, ramp: bool) {
+        let start = self.samples.partition_point(|s| s.elapsed < effort.start);
+        let work = &self.samples[start..];
+        self.ftp_estimate = if ramp {
+            // Samples are stamped at the start of a second. A manual finish can
+            // truncate the last one before it counts toward a full minute.
+            let end = work.partition_point(|s| s.elapsed + 1.0 <= effort.end);
+            FtpEstimate::ramp(&work[..end])
+        } else {
+            let end = work.partition_point(|s| s.elapsed < effort.end);
+            FtpEstimate::twenty_minutes(&work[..end])
+        };
+    }
+    pub fn ftp_estimate(&self) -> Option<FtpEstimate> {
+        self.ftp_estimate
+    }
     fn timestamp(&self, now: Instant) -> u64 {
         self.metadata
             .started_ms
@@ -293,32 +325,33 @@ impl Recording {
     }
     pub fn tick(&mut self, now: Instant, live: Live) -> Result<bool> {
         self.check_io(now)?;
-        if self.phase != Phase::Running
-            || self
-                .last_sample
-                .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1))
-        {
+        let Some(since) = self.running_since.filter(|_| self.phase == Phase::Running) else {
+            return Ok(false);
+        };
+        // Samples stand for whole seconds of the running clock. A tick that comes late, as a
+        // throttled timer's do, records the current readings for the second it is late for,
+        // so a late timer never thins the recording out; seconds a stalled timer missed
+        // entirely stay gaps, never filled with invented samples.
+        let slot = since + Duration::from_secs(now.saturating_duration_since(since).as_secs());
+        if self.last_sample.is_some_and(|last| slot <= last) {
             return Ok(false);
         }
-        // Real running time since the previous sample, or since the clock last started, so a
-        // late tick covers the road it should and a pause covers none.
-        let seconds = self
-            .last_sample
-            .max(self.running_since)
-            .map_or(0.0, |since| {
-                now.saturating_duration_since(since).as_secs_f64()
-            });
+        // Running time since the previous sample, or since the clock last started, so a
+        // stalled tick covers the road it should and a pause covers none.
+        let seconds = slot
+            .saturating_duration_since(self.last_sample.map_or(since, |last| last.max(since)))
+            .as_secs_f64();
         let (speed, metres) = self.speed.update(live.power, seconds, &self.rider);
         self.distance += metres;
         let sample = Sample {
-            timestamp_ms: self.timestamp(now),
-            elapsed: self.elapsed(now),
+            timestamp_ms: self.timestamp(slot),
+            elapsed: self.elapsed(slot),
             pause_index: self.pause_index,
             live,
             speed,
             distance: self.distance,
         };
-        self.last_sample = Some(now);
+        self.last_sample = Some(slot);
         // Keep the sample in memory even if disk IO fails so Finish can retry a complete export.
         self.samples.push(sample.clone());
         let sync = now.saturating_duration_since(self.last_sync) >= Duration::from_secs(5);
@@ -436,7 +469,10 @@ impl Recording {
                 count += 1;
                 max = Some(max.map_or(value, |m| m.max(value)));
             }
-            ((count > 0).then(|| sum / count as f64), max)
+            if count == 0 {
+                return (None, None);
+            }
+            (Some(sum / count as f64), max)
         };
         let (avg_power, max_power) = stats(|s| s.live.power);
         let (avg_heart_rate, max_heart_rate) = stats(|s| s.live.heart_rate);
@@ -444,9 +480,14 @@ impl Recording {
         let (_, max_speed) = stats(|s| Some(s.speed));
         let elapsed = self.elapsed(now);
         // Distance over running time, so the average agrees with the distance and duration.
-        let avg_speed = (max_speed.is_some() && elapsed > 0.0).then(|| self.distance / elapsed);
+        let avg_speed = if max_speed.is_some() && elapsed > 0.0 {
+            Some(self.distance / elapsed)
+        } else {
+            None
+        };
         Summary {
             elapsed,
+            ftp_estimate: self.ftp_estimate,
             avg_power,
             max_power,
             avg_heart_rate,
@@ -698,6 +739,34 @@ mod tests {
             .unwrap();
         assert_eq!(r.samples.len(), 2);
         assert_eq!(r.elapsed(t + Duration::from_secs(60)), 60.0);
+        drop(r);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn late_ticks_keep_one_sample_per_second() {
+        let root = std::env::temp_dir().join(format!(
+            "undertrained-recording-test-{}",
+            rand::random::<u64>()
+        ));
+        let t = Instant::now();
+        let mut r = Recording::start_in(&root, "Test".into(), None, t).unwrap();
+        // A throttled timer: every tick lands 0.1 to 0.9 s after a second, never on one.
+        let lateness = [100, 900, 400, 700, 200, 800, 300, 600, 500];
+        for (second, late) in lateness.iter().cycle().take(60).enumerate() {
+            let at = t + Duration::from_secs(second as u64) + Duration::from_millis(*late);
+            r.tick(at, Live::default()).unwrap();
+            r.tick(at + Duration::from_millis(50), Live::default())
+                .unwrap();
+        }
+        let elapsed: Vec<f64> = r.samples.iter().map(|s| s.elapsed).collect();
+        assert_eq!(elapsed, (0..60).map(f64::from).collect::<Vec<_>>());
+        let start = r.samples[0].timestamp_ms;
+        assert!(
+            r.samples
+                .iter()
+                .enumerate()
+                .all(|(i, s)| s.timestamp_ms == start + 1000 * i as u64)
+        );
         drop(r);
         fs::remove_dir_all(root).unwrap();
     }

@@ -55,7 +55,7 @@ export function PlannedTrainingChip({
         durationSeconds={training.durationSeconds}
         trailing={
           <CalendarClockIcon
-            className="text-muted-foreground/60 size-3 shrink-0"
+            className="text-muted-foreground/60 size-3 shrink-0 @max-[5rem]/slot:hidden"
             aria-hidden
           />
         }

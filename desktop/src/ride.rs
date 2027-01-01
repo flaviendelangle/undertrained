@@ -7,7 +7,7 @@
 //! trainer that takes commands, the clock) and projects the state; nothing here reads it.
 use crate::{
     player::{Plan, Player},
-    recording::{Phase, Recording},
+    recording::{FtpEstimate, Phase, Recording},
     sensors::{Command, Readings},
     speed::Rider,
 };
@@ -23,6 +23,8 @@ const AUTO_PAUSE_AFTER: Duration = Duration::from_secs(5);
 /// A trainer that reports nothing at all is more often a radio dropout than a rider at rest,
 /// so the clock runs through it; only this long without any reading pauses the ride.
 const AUTO_PAUSE_SILENT: Duration = Duration::from_secs(30);
+/// The built-in ramp test ends after ten seconds of measured stillness during work.
+const RAMP_STOP: Duration = Duration::from_secs(10);
 /// While control is on, this long without any power reading switches control off.
 const ERG_SILENCE: Duration = Duration::from_secs(15);
 
@@ -269,11 +271,23 @@ pub struct Tick {
     pub pedals_changed_phase: bool,
 }
 
+#[derive(PartialEq)]
+enum RampEffort {
+    WaitingForPower,
+    Pedaling,
+    /// Keep the trainer released until a powered stroke, even if a signal gap
+    /// or a cadence reading interrupts the count.
+    Stopped {
+        counting: bool,
+    },
+}
+
 pub struct Ride {
     recording: Recording,
     /// The step player over the plan the server sent, built once when the ride started.
     /// None for free rides and for workouts from a server without step data.
     player: Option<Player>,
+    ramp: RampEffort,
     erg: ErgControl,
     commands: Commands,
     ftp: Option<f64>,
@@ -309,6 +323,7 @@ impl Ride {
         Ok(Self {
             recording,
             player: start.plan.map(Player::new),
+            ramp: RampEffort::WaitingForPower,
             erg: ErgControl::default(),
             commands,
             ftp: start.ftp,
@@ -334,6 +349,7 @@ impl Ride {
                 }
                 Err(error) => {
                     // The recording stopped its own clock; the rider decides when to go on.
+                    self.ramp = RampEffort::WaitingForPower;
                     self.paused_at = Some(now);
                     self.auto_paused = false;
                     Err(error)
@@ -349,6 +365,7 @@ impl Ride {
         }
         tick.control_lost = self.guard_power(sensors, now);
         self.sync(trainer, now);
+        self.score_test(now, false);
         tick
     }
 
@@ -386,6 +403,7 @@ impl Ride {
         self.release();
         self.paused_at = None;
         self.auto_paused = false;
+        self.score_test(now, true);
         self.save = match self.recording.begin_finish(now) {
             Ok(()) => Save::Saving,
             Err(error) => Save::Failed(format!("{error:#}")),
@@ -478,6 +496,7 @@ impl Ride {
     /// first watts. Returns whether control was on.
     pub fn trainer_lost(&mut self) -> bool {
         self.pedaled_at = None;
+        self.ramp = RampEffort::WaitingForPower;
         self.erg.invalidate()
     }
 
@@ -497,6 +516,9 @@ impl Ride {
     pub fn auto_paused(&self) -> bool {
         self.auto_paused
     }
+    pub fn ramp_stopping(&self) -> bool {
+        self.ramp == RampEffort::Stopped { counting: true }
+    }
     pub fn control(&self) -> Control {
         self.erg.state()
     }
@@ -515,6 +537,19 @@ impl Ride {
     pub fn ftp(&self) -> Option<f64> {
         self.ftp
     }
+    pub fn ftp_estimate(&self) -> Option<FtpEstimate> {
+        self.recording.ftp_estimate()
+    }
+
+    fn score_test(&mut self, now: Instant, finishing: bool) {
+        if let Some(player) = &mut self.player
+            && let Some(effort) =
+                player.take_finished_effort(self.recording.elapsed(now), finishing)
+        {
+            self.recording
+                .score_ftp(effort, player.plan().is_ramp_test());
+        }
+    }
     pub fn owner(&self) -> Option<&Owner> {
         self.owner.as_ref()
     }
@@ -532,7 +567,51 @@ impl Ride {
         let journal = self.recording.pause(now);
         self.paused_at = Some(now);
         self.auto_paused = auto;
+        self.ramp = RampEffort::WaitingForPower;
         journal
+    }
+
+    /// Once the rider has produced power in the ramp, measured zeros belong to the
+    /// test instead of the usual five-second auto-pause. Silence keeps its own rules.
+    fn follow_ramp(&mut self, sensors: &Readings, now: Instant) -> bool {
+        let Some(player) = &mut self.player else {
+            return false;
+        };
+        let elapsed = self.recording.elapsed(now);
+        if !player.in_ramp_work(elapsed) {
+            if matches!(self.ramp, RampEffort::Stopped { .. }) {
+                // The final work step expired during the stop.
+                self.pedaled_at = None;
+            }
+            self.ramp = RampEffort::WaitingForPower;
+            return false;
+        }
+        if let Some(stroke) = sensors.pedaled_at(now) {
+            if player.in_ramp_work(self.recording.elapsed(stroke)) {
+                self.ramp = RampEffort::Pedaling;
+            }
+            return false;
+        }
+        if self.ramp == RampEffort::WaitingForPower {
+            return false;
+        }
+        let Some(still) = sensors.still_for(now) else {
+            if let RampEffort::Stopped { counting } = &mut self.ramp {
+                *counting = false;
+            }
+            return sensors.live(now).power.is_some();
+        };
+        if still >= RAMP_STOP {
+            player.finish_ramp(elapsed);
+            self.recording.mark_ramp_cooldown(now);
+            self.ramp = RampEffort::WaitingForPower;
+            // Give the rider time to catch their breath. The first stroke in
+            // recovery arms ordinary auto-pause again.
+            self.pedaled_at = None;
+        } else {
+            self.ramp = RampEffort::Stopped { counting: true };
+        }
+        true
     }
 
     /// While the trainer reports power, the pedals drive the clock: more than five seconds
@@ -548,6 +627,9 @@ impl Ride {
         trainer: Option<&str>,
         now: Instant,
     ) -> anyhow::Result<bool> {
+        if self.recording.phase() == Phase::Running && self.follow_ramp(sensors, now) {
+            return Ok(false);
+        }
         let stroke = sensors.pedaled_at(now);
         match self.recording.phase() {
             Phase::Running => match stroke {
@@ -602,7 +684,11 @@ impl Ride {
     /// takes commands. Everything else, including a free step, a pause and the workout's
     /// end, is None.
     fn wanted(&self, trainer: Option<&str>, now: Instant) -> Option<u16> {
-        if !self.erg.enabled || trainer.is_none() || self.recording.phase() != Phase::Running {
+        if !self.erg.enabled
+            || trainer.is_none()
+            || self.recording.phase() != Phase::Running
+            || matches!(self.ramp, RampEffort::Stopped { .. })
+        {
             return None;
         }
         let snapshot = self.player.as_ref()?.snapshot(self.recording.elapsed(now));
@@ -636,6 +722,7 @@ mod tests {
     use super::*;
     use crate::model::Reading;
     use crate::player::Segment;
+    use crate::smoke::fixture_ftp_plan;
     use std::fs;
     use tokio::sync::mpsc;
 
@@ -886,17 +973,212 @@ mod tests {
     }
 
     fn power(sensors: &mut Readings, watts: i16, at: Instant) {
+        trainer_sample(sensors, watts, None, at);
+    }
+
+    fn trainer_sample(sensors: &mut Readings, watts: i16, cadence: Option<f32>, at: Instant) {
         sensors.observe(
             &crate::sensors::Event::Sample {
                 radio: crate::sensors::Radio::Bluetooth,
                 role: 0,
                 reading: Reading {
                     power: Some(watts),
+                    cadence,
                     ..Default::default()
                 },
             },
             at,
         );
+    }
+
+    #[test]
+    fn stopping_across_a_ramp_boundary_releases_then_rides_the_full_cooldown() {
+        let root = throwaway();
+        let (commands, mut captured) = capture();
+        let mut sensors = Readings::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut ride = Ride::begin(
+            start(&root, Some(fixture_ftp_plan("ramp-test"))),
+            commands,
+            &sensors,
+            t,
+        )
+        .unwrap();
+        power(&mut sensors, 340, at(1077));
+        ride.tick(&sensors, Some(KICKR), at(1077));
+        ride.set_erg(true, &sensors, Some(KICKR), at(1077));
+        assert_eq!(watts(next(&mut captured)), Some((1, Some(340))));
+        ride.answer(1, &Ok(Some(340)));
+
+        for s in 1078..1088 {
+            power(&mut sensors, 0, at(s));
+            ride.tick(&sensors, Some(KICKR), at(s));
+            if s == 1078 {
+                assert_eq!(
+                    watts(next(&mut captured)),
+                    Some((2, None)),
+                    "Let go at rest"
+                );
+                ride.answer(2, &Ok(None));
+            }
+            assert!(ride.ramp_stopping());
+            assert!(quiet(&mut captured), "Never step up to 360 W while stopped");
+            assert_eq!(ride.phase(), Phase::Running);
+            assert_ne!(
+                ride.player().unwrap().snapshot(ride.elapsed(at(s))).index,
+                Some(29)
+            );
+        }
+        power(&mut sensors, 0, at(1088));
+        ride.tick(&sensors, Some(KICKR), at(1088));
+        assert!(!ride.ramp_stopping());
+        assert_eq!(watts(next(&mut captured)), Some((3, Some(75))));
+        ride.answer(3, &Ok(Some(75)));
+        let elapsed = ride.elapsed(at(1088));
+        let cooldown = ride.player().unwrap().snapshot(elapsed);
+        assert_eq!(
+            elapsed, 1088.0,
+            "Skipping work adds no time to the recording"
+        );
+        assert_eq!((cooldown.index, cooldown.remaining), (Some(29), 600.0));
+
+        for s in 1089..1100 {
+            power(&mut sensors, 0, at(s));
+            ride.tick(&sensors, Some(KICKR), at(s));
+        }
+        power(&mut sensors, 74, at(1100));
+        ride.tick(&sensors, Some(KICKR), at(1100));
+        assert_eq!(ride.control(), Control::Holding(75));
+        assert!(quiet(&mut captured));
+        assert_eq!(ride.recording().samples().last().unwrap().pause_index, 0);
+        power(&mut sensors, 70, at(1687));
+        ride.tick(&sensors, Some(KICKR), at(1687));
+        assert_eq!(watts(next(&mut captured)), Some((4, Some(70))));
+        ride.tick(&sensors, Some(KICKR), at(1688));
+        assert_eq!(watts(next(&mut captured)), Some((5, None)));
+        assert_eq!(
+            ride.phase(),
+            Phase::Running,
+            "The rider finishes the recording"
+        );
+        ride.finish(at(1689));
+        settle(&mut ride, &sensors, at(1689), |r| *r.save() == Save::Saved);
+        let saved: serde_json::Value = serde_json::from_slice(
+            &fs::read(ride.recording().directory().join("ride.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved["ride"]["ramp_cooldown_elapsed"], 1088.0);
+        assert!(saved["summary"].get("ftp_estimate").is_none());
+        drop(ride);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn finishing_mid_step_saves_the_best_measured_minute_across_steps() {
+        let root = throwaway();
+        let mut sensors = Readings::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut ride = Ride::begin(
+            start(&root, Some(fixture_ftp_plan("ramp-test"))),
+            Commands::new(|_| {}),
+            &sensors,
+            t,
+        )
+        .unwrap();
+        // The last 30 seconds raise the best minute to 330 W before
+        // the rider finishes halfway through the 340 W step.
+        for s in 988..1050 {
+            let watts = match s {
+                988..990 => 300,
+                990..1020 => 320,
+                _ => 340,
+            };
+            power(&mut sensors, watts, at(s));
+            ride.tick(&sensors, None, at(s));
+        }
+        // A final surge lasting half a second cannot replace a full second of work.
+        power(&mut sensors, 600, at(1050));
+        ride.tick(&sensors, None, at(1050));
+        let finish = at(1050) + Duration::from_millis(500);
+        ride.finish(finish);
+        settle(&mut ride, &sensors, finish, |r| *r.save() == Save::Saved);
+        let saved: serde_json::Value = serde_json::from_slice(
+            &fs::read(ride.recording().directory().join("ride.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved["summary"]["ftp_estimate"]["watts"], 248);
+        assert_eq!(saved["summary"]["ftp_estimate"]["average_power"], 330.0);
+        drop(ride);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_a_continuous_measured_stop_during_ramp_work_ends_the_effort() {
+        let root = throwaway();
+        let (commands, mut captured) = capture();
+        let mut sensors = Readings::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut ride = Ride::begin(
+            start(&root, Some(fixture_ftp_plan("ramp-test"))),
+            commands,
+            &sensors,
+            t,
+        )
+        .unwrap();
+        power(&mut sensors, 80, at(10));
+        ride.tick(&sensors, None, at(10));
+        power(&mut sensors, 0, at(16));
+        ride.tick(&sensors, None, at(16));
+        assert!(ride.auto_paused(), "Warm-up keeps normal auto-pause");
+        power(&mut sensors, 80, at(20));
+        ride.tick(&sensors, None, at(20));
+
+        // A short stop, turning cranks, a gap beyond freshness, then a manual pause.
+        // No one of these, nor their sum, can end the test.
+        for s in 310..=349 {
+            if (335..341).contains(&s) {
+                ride.tick(&sensors, None, at(s));
+                if s == 340 {
+                    assert!(!ride.ramp_stopping(), "Stale power breaks the count");
+                }
+                continue;
+            }
+            let watts = if matches!(s, 310 | 320) { 100 } else { 0 };
+            let cadence = Some(if (321..332).contains(&s) { 85.0 } else { 0.0 });
+            trainer_sample(&mut sensors, watts, cadence, at(s));
+            ride.tick(&sensors, None, at(s));
+            assert_eq!(ride.phase(), Phase::Running, "at {s}");
+            assert_eq!(
+                ride.player().unwrap().snapshot(ride.elapsed(at(s))).index,
+                Some(1),
+                "at {s}"
+            );
+        }
+        ride.pause(at(349)).unwrap();
+        power(&mut sensors, 0, at(352));
+        ride.tick(&sensors, None, at(352));
+        assert_eq!(ride.phase(), Phase::Paused);
+        ride.resume(None, at(353)).unwrap();
+        power(&mut sensors, 0, at(354));
+        ride.tick(&sensors, None, at(354));
+        assert_eq!(
+            ride.player().unwrap().snapshot(ride.elapsed(at(354))).index,
+            Some(1)
+        );
+        for s in 355..=366 {
+            power(&mut sensors, if s == 355 { 100 } else { 0 }, at(s));
+            ride.tick(&sensors, None, at(s));
+        }
+        assert_eq!(
+            ride.player().unwrap().snapshot(ride.elapsed(at(366))).index,
+            Some(29)
+        );
+        assert!(quiet(&mut captured), "Recovery respects manual resistance");
+        drop(ride);
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// A guided ride under `root`, pedaling at 150 W with control on and its first target

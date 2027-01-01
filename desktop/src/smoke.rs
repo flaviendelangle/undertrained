@@ -78,6 +78,21 @@ fn fixture_devices() -> Vec<Device> {
     ]
 }
 
+/// Server plans from the playback fixtures, shared by ride tests and captures.
+pub fn fixture_ftp_plan(id: &str) -> Plan {
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        plan: Plan,
+    }
+    let fixtures: Vec<Fixture> =
+        serde_json::from_str(include_str!("../tests/fixtures/workout-player.json")).unwrap();
+    fixtures
+        .into_iter()
+        .find(|f| f.plan.ftp_test.as_deref() == Some(id))
+        .unwrap()
+        .plan
+}
+
 fn segment(
     duration_seconds: u32,
     watts: Option<(f64, f64)>,
@@ -1393,6 +1408,31 @@ pub fn run(ui: &AppWindow, state: &Rc<RefCell<AppState>>, root: &Path) {
     ui.global::<Actions>().invoke_close_training();
     assert_eq!(ui.get_screen(), 2, "Back is refused mid-ride");
     ui.global::<Actions>().invoke_finish_ride();
+    assert_eq!(
+        ui.get_leave_guard(),
+        4,
+        "Finish asks before ending the ride"
+    );
+    assert_eq!(ui.get_ride_phase(), 1, "Asking alone finishes nothing");
+    assert_eq!(ui.get_ride_save_state(), 0);
+    ui.global::<Actions>().invoke_keep_riding();
+    assert_eq!(ui.get_leave_guard(), 0);
+    assert_eq!(ui.get_ride_phase(), 1, "Declining keeps the ride running");
+    assert!(
+        !ui.get_ride_erg_enabled(),
+        "Declining leaves control as it was"
+    );
+    ui.global::<Actions>().invoke_pause_ride();
+    ui.global::<Actions>().invoke_finish_ride();
+    assert_eq!(ui.get_leave_guard(), 4, "Finish asks while paused too");
+    ui.global::<Actions>().invoke_keep_riding();
+    assert_eq!(ui.get_ride_phase(), 2, "Declining keeps the pause");
+    assert!(!ui.get_ride_auto_paused());
+    ui.global::<Actions>().invoke_resume_ride();
+    ui.global::<Actions>().invoke_finish_ride();
+    assert_eq!(ui.get_leave_guard(), 4);
+    ui.global::<Actions>().invoke_finish_and_stay();
+    assert_eq!(ui.get_leave_guard(), 0);
     assert_eq!(
         ui.get_ride_save_state(),
         3,

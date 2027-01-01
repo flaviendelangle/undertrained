@@ -97,7 +97,7 @@ function DayColumn({
           key={event.id}
           // Double-clicking an existing event shouldn't also open the planner.
           onDoubleClick={(e) => e.stopPropagation()}
-          className="absolute pr-1.5"
+          className="@container/slot absolute pr-0.5 md:pr-1.5"
           style={{
             top,
             height,
@@ -133,7 +133,7 @@ function DayHeader({
 }) {
   const localeOptions = { locale: dateLocale };
   return (
-    <div className="border-border flex flex-col items-center justify-center gap-1 border-l py-2">
+    <div className="border-border flex flex-col items-center justify-center gap-1 border-l py-1">
       <span
         className={cn(
           "text-[10px] font-medium tracking-wide uppercase",

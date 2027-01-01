@@ -1,11 +1,11 @@
 import * as React from "react";
 
 import { addDays, format, isSameMonth, isToday } from "date-fns";
-import { enGB } from "date-fns/locale/en-GB";
 
 import type { ListActivity, PlannedTraining } from "@server/db/types";
 import type { BusyEvent } from "@server/lib/icalFeed";
 
+import { useLocale } from "~/i18n/useT";
 import {
   type FitnessPoint,
   type WeeklyVerdict,
@@ -117,7 +117,6 @@ export interface JournalWeeksResult {
 }
 
 const DAY_KEY = "yyyy-MM-dd";
-const LOCALE_OPTIONS = { locale: enGB };
 
 /** Number of trailing weeks averaged for the weekly load trend. */
 const TREND_WINDOW = 4;
@@ -185,6 +184,7 @@ export function useJournalWeeks(
   busyEvents?: BusyEvent[],
   fitnessActivities: JournalActivity[] | undefined = activities,
 ): JournalWeeksResult {
+  const { dateLocale } = useLocale();
   const plannedByDay = React.useMemo(
     () => bucketPlannedTrainingsByDay(plannedTrainings ?? []),
     [plannedTrainings],
@@ -452,7 +452,7 @@ export function useJournalWeeks(
         weeks[i].monthStart = format(
           weeks[i].weekStart,
           sameYear ? "MMM" : "MMM yyyy",
-          LOCALE_OPTIONS,
+          { locale: dateLocale },
         );
       }
     }
@@ -471,5 +471,12 @@ export function useJournalWeeks(
       dayLoadScale: percentile90(nonEmptyDayLoads),
       currentForm: fitnessByDay.last,
     };
-  }, [activitiesByDay, plannedByDay, busyByDay, loadByStravaId, fitnessByDay]);
+  }, [
+    activitiesByDay,
+    plannedByDay,
+    busyByDay,
+    loadByStravaId,
+    fitnessByDay,
+    dateLocale,
+  ]);
 }

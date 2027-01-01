@@ -193,8 +193,20 @@ export global State {
     // ride when it started and played on the recording's active clock. A workout without
     // one (an older server) keeps its profile for reference only.
     in-out property <bool> ride-guided: false;
-    // A built-in test: timed steps and targets, but no FTP result and no failure detection.
+    // A built-in test: timed steps and targets, and an FTP estimate once its effort is
+    // over. The ramp test among them ends its work on its own once the rider stops
+    // pedaling, and the plan's cool-down follows; the other is the 20-minute test.
+    // ride-ramp-stopping is true while the ten seconds at zero watts that end the ramp's
+    // work are being counted.
     in-out property <bool> ride-test: false;
+    in-out property <bool> ride-ramp-test: false;
+    in-out property <bool> ride-ramp-stopping: false;
+    // The test's FTP estimate in watts, and the measured watts it was taken from (the best
+    // continuous minute of the ramp, the 20-minute average). Empty until the test's effort
+    // is over, empty for good when its power data is missing, frozen once set, and never
+    // written to the account.
+    in-out property <string> ride-ftp-estimate: "";
+    in-out property <string> ride-ftp-source: "";
     in-out property <[ProfileStep]> ride-plan;
     in-out property <[PlanStep]> ride-steps;
     in-out property <int> ride-plan-steps: 0;
@@ -286,7 +298,8 @@ export global State {
     in-out property <string> ride-upload-detail: "";
     // The name goes with the first submission and cannot change afterwards.
     in-out property <bool> ride-upload-submitted: false;
-    // The leave guard: 0 closed, 1 asked by navigation, 2 by sign-out, 3 by closing the window.
+    // The leave guard: 0 closed, 1 asked by navigation, 2 by sign-out, 3 by closing the window,
+    // 4 by Finish, which asks before ending a ride.
     in-out property <int> leave-guard <=> Overlay.guard;
     out property <bool> ride-active: ride-phase == 1 || ride-phase == 2;
     out property <bool> ride-unsaved: ride-phase == 3 && ride-save-state != 1;
@@ -336,6 +349,11 @@ export global State {
     // The step controls row has something to show: a cue, a note, or the intensity and skip.
     out property <bool> step-controls-shown: ride-active && ride-guided && !ride-workout-complete && (ride-step-cadence != "" || ride-step-note != "" || !ride-test);
     out property <bool> can-open-ride: any-sensor && !ride-busy;
+    // A test's effort is over: its cool-down is the live step, or the plan has run out.
+    out property <bool> test-done: ride-test && (ride-step-role == 5 || ride-workout-complete);
+    // A ramp finished by hand with an estimate but before its work ran out: the figure
+    // stands only for an all-out effort.
+    out property <bool> test-cut-short: ride-test && ride-ftp-estimate != "" && !test-done;
 }
 
 // Everything the interface asks of Rust. Every design calls these; none has logic of its own.

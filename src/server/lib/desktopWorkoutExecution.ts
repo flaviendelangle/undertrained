@@ -7,6 +7,7 @@ import {
   flattenWorkout,
   migrateStructuredWorkout,
 } from "~/utils/structuredWorkout";
+import { identifyFtpTest } from "~/utils/structuredWorkout/builtIn";
 
 import type { riderSettings } from "../db/schema";
 
@@ -63,7 +64,7 @@ export function desktopWorkoutExecution(
     if (workout.sport !== "bike") return null;
     return {
       referenceFtp,
-      ftpTest: workout.ftpTest ?? null,
+      ftpTest: identifyFtpTest(workout) ?? null,
       segments: flattenWorkout(workout, referenceFtp).map((segment) => ({
         durationSeconds: segment.durationSeconds,
         startWatts:

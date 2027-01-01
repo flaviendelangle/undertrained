@@ -9,6 +9,7 @@ export component Caption inherits Text {
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.8px;
+    overflow: elide;
 }
 
 // One button, three looks: primary (teal), secondary (raised), quiet (outline).
@@ -414,9 +415,10 @@ export component StatCard inherits Rectangle {
 export component Page inherits Rectangle {
     in property <length> max: 1024px;
     in property <length> gutter: root.width < 640px ? 16px : 32px;
+    out property <length> column: min(root.width - 2 * root.gutter, root.max);
     Rectangle {
         x: (parent.width - self.width) / 2;
-        width: min(parent.width - 2 * root.gutter, root.max);
+        width: root.column;
         height: parent.height;
         @children
     }

@@ -9,6 +9,9 @@
 use crate::recording::{Sample, Summary, TimerEvent};
 
 const FIT_EPOCH_MS: u64 = 631_065_600_000;
+const SPORT_CYCLING: u8 = 2;
+const SUB_SPORT_VIRTUAL_ACTIVITY: u8 = 58;
+
 fn timestamp(ms: u64) -> u32 {
     (ms.saturating_sub(FIT_EPOCH_MS) / 1000).min(u32::MAX as u64 - 1) as u32
 }
@@ -185,8 +188,8 @@ pub fn encode(
             end.saturating_sub(start_ms).min((u32::MAX - 1) as u64) as u32,
         ),
         long(8, milliseconds(summary.elapsed)),
-        enumeration(25, 2),
-        enumeration(39, 6),
+        enumeration(25, SPORT_CYCLING),
+        enumeration(39, SUB_SPORT_VIRTUAL_ACTIVITY),
     ];
     optional_short(&mut lap, 19, summary.avg_power);
     optional_short(&mut lap, 20, summary.max_power);
@@ -203,8 +206,8 @@ pub fn encode(
         enumeration(0, 8),
         enumeration(1, 1),
         long(2, timestamp(start_ms)),
-        enumeration(5, 2),
-        enumeration(6, 6),
+        enumeration(5, SPORT_CYCLING),
+        enumeration(6, SUB_SPORT_VIRTUAL_ACTIVITY),
         long(
             7,
             end.saturating_sub(start_ms).min((u32::MAX - 1) as u64) as u32,
@@ -261,10 +264,11 @@ fn crc(bytes: &[u8]) -> u16 {
 mod tests {
     use super::*;
     #[test]
-    fn fit_size_crc_and_missing_measurements() {
+    fn virtual_cycling_fit_preserves_missing_measurements() {
         assert_eq!(crc(b"123456789"), 0xbb3d);
         let summary = Summary {
             elapsed: 3.0,
+            ftp_estimate: None,
             avg_power: Some(0.0),
             max_power: Some(0.0),
             avg_heart_rate: None,
@@ -299,6 +303,12 @@ mod tests {
             u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize,
             data.len() - 16
         );
+        let decoded = messages(&data);
+        for (global, sport, sub_sport) in [(18, 5, 6), (19, 25, 39)] {
+            let (_, fields) = decoded.iter().find(|(id, _)| *id == global).unwrap();
+            assert_eq!(field(fields, sport), Some(2), "Cycling");
+            assert_eq!(field(fields, sub_sport), Some(58), "Virtual activity");
+        }
         // A record with timestamp, zero power and the simulated distance (cm, uint32) and
         // speed (mm/s, uint16); no zero-valued invented HR/cadence.
         let record = [
@@ -352,6 +362,7 @@ mod tests {
         let t = 1_790_000_000_000;
         let summary = Summary {
             elapsed: 3.5,
+            ftp_estimate: None,
             avg_power: None,
             max_power: None,
             avg_heart_rate: None,

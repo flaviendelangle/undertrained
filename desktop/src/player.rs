@@ -1,5 +1,6 @@
 //! Exact workout playback, independent of the recorder clock and transport.
 use serde::Deserialize;
+use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +21,64 @@ pub struct Plan {
     pub segments: Vec<Segment>,
 }
 impl Plan {
-    pub fn valid(&self) -> bool {
+    pub fn is_ramp_test(&self) -> bool {
+        self.ftp_test.as_deref() == Some("ramp-test")
+    }
+
+    /// Keep the prescribed watts unless the ramp test's recovery would leave zone 1.
+    /// Apply this before preview and playback so both use the same targets.
+    pub fn for_playback(mut self) -> Option<Self> {
+        if !self.valid() {
+            return None;
+        }
+        if self.is_ramp_test()
+            && let Some(last) = self.segments.last_mut()
+            && last.intensity.as_deref() == Some("cooldown")
+        {
+            // Highest five-watt step strictly below 55% of the reference FTP.
+            let zone_two = self.reference_ftp * 55.0 / 100.0;
+            let max = ((zone_two / 5.0).ceil() - 1.0) * 5.0;
+            last.start_watts = last.start_watts.map(|w| w.min(max));
+            last.end_watts = last.end_watts.map(|w| w.min(max));
+        }
+        Some(self)
+    }
+
+    /// Only the last block of work leads into the test cooldown. The shorter
+    /// intervals before a 20-minute test are part of its preparation.
+    fn test_work(&self) -> Option<Range<f64>> {
+        let test = self.ftp_test.as_deref()?;
+        let (cooldown, steps) = self.segments.split_last()?;
+        if cooldown.intensity.as_deref() != Some("cooldown") {
+            return None;
+        }
+        let work = match test {
+            "ramp-test" => steps
+                .iter()
+                .rev()
+                .take_while(|s| s.intensity.as_deref() == Some("work"))
+                .map(|s| f64::from(s.duration_seconds))
+                .sum::<f64>(),
+            "ftp-test-20" => {
+                let effort = steps.last()?;
+                if effort.intensity.as_deref() != Some("work")
+                    || effort.start_watts.is_some()
+                    || effort.duration_seconds != 1200
+                {
+                    return None;
+                }
+                1200.0
+            }
+            _ => return None,
+        };
+        let end = steps
+            .iter()
+            .map(|s| f64::from(s.duration_seconds))
+            .sum::<f64>();
+        Some(end - work..end)
+    }
+
+    fn valid(&self) -> bool {
         self.reference_ftp.is_finite()
             && (1.0..=2000.0).contains(&self.reference_ftp)
             && !self.segments.is_empty()
@@ -49,6 +107,7 @@ impl Plan {
 
 pub struct Player {
     plan: Plan,
+    test_work: Option<Range<f64>>,
     offset: f64,
     bias: f64,
 }
@@ -57,6 +116,7 @@ pub struct Snapshot {
     pub index: Option<usize>,
     pub next_index: Option<usize>,
     pub remaining: f64,
+    pub workout_remaining: f64,
     pub target_watts: Option<u16>,
     pub cadence: Option<u16>,
     pub progress: f64,
@@ -65,6 +125,7 @@ pub struct Snapshot {
 impl Player {
     pub fn new(plan: Plan) -> Self {
         Self {
+            test_work: plan.test_work(),
             plan,
             offset: 0.0,
             bias: 1.0,
@@ -75,6 +136,30 @@ impl Player {
     }
     pub fn bias(&self) -> f64 {
         self.bias
+    }
+    pub fn in_ramp_work(&self, elapsed: f64) -> bool {
+        self.plan.is_ramp_test()
+            && self
+                .test_work
+                .as_ref()
+                .is_some_and(|work| work.contains(&(elapsed + self.offset)))
+    }
+    /// Move only the plan clock. The recording keeps the actual time ridden.
+    pub fn finish_ramp(&mut self, elapsed: f64) {
+        if self.plan.is_ramp_test()
+            && let Some(work) = &self.test_work
+        {
+            self.offset = work.end - elapsed;
+        }
+    }
+    /// Return recording-time boundaries once, at recovery or when the rider
+    /// finishes early. Only a ramp can be scored before its scheduled end.
+    pub fn take_finished_effort(&mut self, elapsed: f64, finishing: bool) -> Option<Range<f64>> {
+        let end = self.test_work.as_ref()?.end;
+        if elapsed + self.offset < end && !(finishing && self.plan.is_ramp_test()) {
+            return None;
+        }
+        Some(self.test_work.take()?.start..elapsed.min(end))
     }
     pub fn adjust_bias(&mut self, delta: f64) {
         if delta.is_finite() {
@@ -105,6 +190,7 @@ impl Player {
                     index: Some(i),
                     next_index: (i + 1 < self.plan.segments.len()).then_some(i + 1),
                     remaining: end - clock,
+                    workout_remaining: total - clock,
                     target_watts: target,
                     cadence: s.cadence,
                     progress: if total > 0.0 { clock / total } else { 1.0 },
@@ -117,6 +203,7 @@ impl Player {
             index: None,
             next_index: None,
             remaining: 0.0,
+            workout_remaining: 0.0,
             target_watts: None,
             cadence: None,
             progress: 1.0,
